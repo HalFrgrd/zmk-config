@@ -1,9 +1,5 @@
 #include "lily58.keymap"
 
-&default_transform {
-    col-offset = <6>;
-};
-
 &kscan0 {
     col-gpios
         = <&pro_micro 10 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>
