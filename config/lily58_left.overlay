@@ -1,6 +1,6 @@
 
 
-#include "lily58.dtsi"
+#include "lily58.keymap"
 
 &kscan0 {
     diode-direction = "row2col";
