@@ -1,4 +1,4 @@
-#include "lily58.dtsi"
+#include "lily58.keymap"
 
 &kscan0 {
     col-gpios
