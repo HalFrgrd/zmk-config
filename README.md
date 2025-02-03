@@ -1,8 +1,8 @@
 ### ZMK config
-- builds in github actions
+- builds in github actions or
 - locally builds in the zmk docker container:
     - open the folder in vscode and get vscode to start the container
     - `west build --build-dir ./build_left -b nice_nano_v2 -S "studio-rpc-usb-uart" -- -DSHIELD=lily58_left -DZMK_CONFIG="/workspaces/zmk-config/config" -DCONFIG_ZMK_STUDIO=y`
     - then you can copy it from the image to the uf2 device with: `docker cp clever_elgamal:/workspaces/zmk/app/build_left/zephyr/zmk.uf2  /media/hal/NICENANO`
     - make you build and flash the correct side!
-
+- sometimes you need to flash the `settings reset.uf2` file. e.g. to pick bluetooth name changes.
