@@ -106,8 +106,8 @@
             bindings = <
 &trans              &trans           &trans            &trans            &trans         &trans                       &trans    &kp LBKT  &kp RBKT  &trans    &trans     &trans
 &kp GRAVE           &kp EXCL         &kp DQT           &kp SQT           &kp DOLLAR     &kp PRCNT                    &kp CARET &kp AMPS  &kp ASTRK &kp LPAR  &kp RPAR   &kp PLUS
-&kp LGUI            &kp LALT         &kp TAB           &kp LSHFT         &kp LCTRL      &tdLTGT                      &kp LEFT  &kp DOWN  &kp UP    &kp RIGHT &kp PIPE   &kp RET
-&kp TILDE           &trans           &trans            &trans            &trans         &trans    &trans   &trans    &kp EQUAL &kp MINUS &kp UNDER &kp LBRC  &kp RBRC   &kp BSLH
+&kp LGUI            &kp LALT         &kp TAB           &kp LSHFT         &kp LCTRL      &kp LT                       &kp LEFT  &kp DOWN  &kp UP    &kp RIGHT &kp PIPE   &kp RET
+&kp TILDE           &trans           &trans            &trans            &trans         &kp GT    &trans   &trans    &kp EQUAL &kp MINUS &kp UNDER &kp LBRC  &kp RBRC   &kp BSLH
                                                        &trans            &trans         &trans    &trans   &trans    &mo 2     &trans    &trans
             >;
             
