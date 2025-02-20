@@ -85,10 +85,11 @@
         hm: homerow_mods {
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
-            tapping-term-ms = <200>;
+            tapping-term-ms = <280>;
             quick-tap-ms = <175>;
-            flavor = "tap-preferred";
+            flavor = "balanced";
             bindings = <&kp>, <&kp>;
+            require-prior-idle-ms = <150>;
         };
 
         skq: sticky_key_quick_release {
@@ -132,6 +133,13 @@
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
         };
 
+        combo_enter {
+            timeout-ms = <50>;
+            key-positions = <31 32>;
+            bindings = <&kp ENTER>;
+            require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+        };
+
         combo_settings {
             timeout-ms = <50>;
             key-positions = <47 48>;
@@ -146,11 +154,11 @@
         default_layer {
             display-name = "default";
             bindings = <
-&none     &kp N1   &kp N2 &kp N3   &kp N4   &kp N5                     &kp N6       &kp N7   &kp N8    &kp N9  &kp N0   &none
-&none     &kp Q    &kp W  &kp E    &kp R    &kp T                      &kp Y        &kp U    &kp I     &kp O   &kp P    &none
-&none     &kp A    &kp S  &kp D    &kp F    &kp G                      &kp H        &kp J    &kp K     &kp L   &kp RET  &none
-&none     &kp Z    &kp X  &kp C    &kp V    &kp B      &kp C_MUTE &kp B  &kp N      &kp M    &kp COMMA &kp DOT &kp FSLH &mo SETTINGS
-                          &none    &none    &secdOrAdj &kp SPACE  &kp BSPC &shift_layer &none &none
+&none     &kp N1       &kp N2 &kp N3   &kp N4   &kp N5                     &kp N6       &kp N7   &kp N8    &kp N9  &kp N0   &none
+&none     &kp Q        &kp W  &kp E    &kp R    &kp T                      &kp Y        &kp U    &kp I     &kp O   &kp P    &none
+&none     &hm LCTRL A  &kp S  &kp D    &kp F    &kp G                      &kp H        &kp J    &kp K     &kp L   &kp RET  &none
+&none     &kp Z        &kp X  &kp C    &kp V    &kp B      &kp C_MUTE &kp B  &kp N      &kp M    &kp COMMA &kp DOT &kp FSLH &none
+                              &none    &none    &secdOrAdj &kp SPACE  &kp BSPC &shift_layer &none &none
             >;
 
             sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN &inc_dec_kp PG_UP PG_DN>;
@@ -183,6 +191,7 @@
             
              sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN &inc_dec_kp PG_UP PG_DN>;
         }; 
+
 
         adjust_layer {
             display-name = "adjust";
