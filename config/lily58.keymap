@@ -182,7 +182,7 @@
             display-name = "secondary";
 
             bindings = <
-&trans           &trans           &trans            &trans            &trans         &trans                       &trans    &trans    &trans    &trans    &trans     &trans
+&trans           &skq LGUI        &trans            &trans            &trans         &trans                       &trans    &trans    &trans    &trans    &trans     &trans
 &trans           &kp EXCL         &kp DQT           &kp SQT           &kp LPAR       &kp LBRC                     &kp GRAVE &kp TILDE &trans    &kp PLUS  &kp COLON  &trans
 &trans           &skq LALT        &kp TAB           &skq LSHFT        &skq LCTRL     &kp LBKT                     &kp LEFT  &kp DOWN  &kp UP    &kp RIGHT &kp SEMI   &trans
 &trans           &kp LC(Z)        &kp LC(X)         &kp LC(C)         &kp LC(V)      &trans    &trans   &trans    &kp EQUAL &kp MINUS &kp UNDER &kp PIPE  &kp BSLH   &trans
