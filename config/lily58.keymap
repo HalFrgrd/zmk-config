@@ -53,14 +53,14 @@
     };
 
     behaviors {
-        tdBRC: tap_dance_0 {
+        tdBRC: tap_dance_0 { // not currently used
             compatible = "zmk,behavior-tap-dance";
             #binding-cells = <0>;
             tapping-term-ms = <200>;
             bindings = <&kp LBRC>, <&kp RBRC>;
         }; 
 
-        tdBKT: tap_dance_1 {
+        tdBKT: tap_dance_1 { // not currently used
             compatible = "zmk,behavior-tap-dance";
             #binding-cells = <0>;
             tapping-term-ms = <200>;
