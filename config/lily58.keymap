@@ -108,36 +108,37 @@
         compatible = "zmk,combos";
         combo_esc {
             timeout-ms = <COMBO_TIME>;
-            key-positions = <15 16>;
-            bindings = <&kp ESC>;
-            require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
-        };
-
-        combo_esc2 {
-            timeout-ms = <COMBO_TIME>;
-            key-positions = <26 27>; // home row s and d
+            key-positions = <15 16>; // e and r
             bindings = <&kp ESC>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
         };
 
         combo_tab {
             timeout-ms = <COMBO_TIME>;
-            key-positions = <27 28>;
+            key-positions = <27 28>;  //  d and f
             bindings = <&kp TAB>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
             layers = <0>;
         };
 
-        combo_del {
+        combo_del_lhs {
             timeout-ms = <COMBO_TIME>;
-            key-positions = <30 31>;
+            key-positions = <26 27>; //  s and d
+            bindings = <&kp DEL>;
+            require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+        };
+
+
+        combo_del_rhs {
+            timeout-ms = <COMBO_TIME>;
+            key-positions = <30 31>;  // h and j
             bindings = <&kp DEL>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
         };
 
         combo_enter {
             timeout-ms = <COMBO_TIME>;
-            key-positions = <31 32>;
+            key-positions = <31 32>; // j and k
             bindings = <&kp ENTER>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
             layers = <0>;
@@ -145,7 +146,7 @@
 
         combo_settings {
             timeout-ms = <COMBO_TIME>;
-            key-positions = <47 48>;
+            key-positions = <47 48>; // bottom right two on rhs
             bindings = <&mo SETTINGS>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
         };
