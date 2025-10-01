@@ -1,2 +1,11 @@
+# Copyright (c) 2020 Pete Johanson
+# SPDX-License-Identifier: MIT
+
+config SHIELD_HAL9000_LEFT
+    def_bool $(shields_list_contains,hal9000_left)
+
+config SHIELD_HAL9000_RIGHT
+    def_bool $(shields_list_contains,hal9000_right)
+
 config SHIELD_HAL9000_DONGLE
     def_bool $(shields_list_contains,hal9000_dongle)
