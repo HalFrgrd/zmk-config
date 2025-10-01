@@ -7,3 +7,5 @@
     - or start this command with the keyboard then put it into bootloader mode: `sleep 10 && docker cp clever_elgamal:/workspaces/zmk/app/build_left/zephyr/zmk.uf2  /media/hal/NICENANO`
     - make you build and flash the correct side!
 - sometimes you need to flash the `settings reset.uf2` file. e.g. to pick bluetooth name changes.
+
+I've made it use a nicenanov2 as a dongle. Bluetooth connection to computers can be flaky / not available at BIOS or startup. I have the single connected via USB to the computer. so the keyboard acts as a simple USB keyboard according to the computer. 
