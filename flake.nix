@@ -27,7 +27,7 @@
         ];
 
         board = "walarc_%PART%";
-        zephyrDepsHash = "";
+        zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
 
         meta = {
           description = "Walarc Low Profile Split Keyboard Firmware (ZMK / nRF5340)";
@@ -43,7 +43,7 @@
           ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
         ];
         board = "walarc_left";
-        zephyrDepsHash = "";
+        zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
       };
 
       walarc_right = zmk-nix.legacyPackages.${system}.buildKeyboard {
@@ -53,7 +53,7 @@
           ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
         ];
         board = "walarc_right";
-        zephyrDepsHash = "";
+        zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
       };
 
       # HAL9000 (nice!nano v2)
@@ -65,7 +65,7 @@
         ];
         board = "nice_nano_v2";
         shield = "hal9000_%PART%";
-        zephyrDepsHash = "";
+        zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
       };
 
       hal9000_dongle = zmk-nix.legacyPackages.${system}.buildKeyboard {
@@ -76,7 +76,7 @@
         ];
         board = "nice_nano_v2";
         shield = "hal9000_dongle";
-        zephyrDepsHash = "";
+        zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
       };
 
       flash = zmk-nix.packages.${system}.flash.override { firmware = walarc; };
