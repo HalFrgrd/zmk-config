@@ -26,7 +26,7 @@
           ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
         ];
 
-        board = "walarc_%PART%";
+        board = "walarc_%PART%/nrf5340/cpuapp";
         zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
 
         meta = {
@@ -42,7 +42,7 @@
           ".board" ".c" ".h" ".cmake" ".conf" ".defconfig" ".dts" ".dtsi"
           ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
         ];
-        board = "walarc_left";
+        board = "walarc_left/nrf5340/cpuapp";
         zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
       };
 
@@ -52,7 +52,7 @@
           ".board" ".c" ".h" ".cmake" ".conf" ".defconfig" ".dts" ".dtsi"
           ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
         ];
-        board = "walarc_right";
+        board = "walarc_right/nrf5340/cpuapp";
         zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
       };
 
