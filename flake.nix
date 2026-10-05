@@ -15,6 +15,7 @@
   in {
     packages = forAllSystems (system: rec {
       default = walarc;
+      firmware = walarc;
 
       # Walarc (Holyiot 20046 / nRF5340)
       walarc = zmk-nix.legacyPackages.${system}.buildSplitKeyboard {
