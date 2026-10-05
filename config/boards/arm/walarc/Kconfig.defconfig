@@ -3,57 +3,58 @@
 
 if BOARD_WALARC_LEFT
 
-config BOARD
-    default "walarc_left"
-
 config ZMK_KEYBOARD_NAME
-    default "Walarc Left"
+	default "Walarc Left"
 
 config ZMK_SPLIT_ROLE_CENTRAL
-    default y
+	default y
+
+config ZMK_USB
+	default y
 
 endif # BOARD_WALARC_LEFT
 
 if BOARD_WALARC_RIGHT
 
-config BOARD
-    default "walarc_right"
-
 config ZMK_KEYBOARD_NAME
-    default "Walarc Right"
+	default "Walarc Right"
 
 config ZMK_SPLIT_ROLE_CENTRAL
-    default n
+	default n
 
 endif # BOARD_WALARC_RIGHT
 
 if BOARD_WALARC_LEFT || BOARD_WALARC_RIGHT
 
 config ZMK_SPLIT
-    default y
+	default y
 
 config BOARD_ENABLE_CPUNET
-    default y
+	default y
 
 config REGULATOR
-    default y
+	default y
 
 config GPIO
-    default y
+	default y
 
 config PINCTRL
-    default y
+	default y
 
 config ZMK_BLE
-    default y
+	default y
 
-config ZMK_USB
-    default y
+config BT_HCI_IPC
+	default y if BT
+
+config HEAP_MEM_POOL_ADD_SIZE_BOARD
+	int
+	default 4096 if BT_HCI_IPC
 
 config MAIN_STACK_SIZE
-    default 2048
+	default 2048
 
 config ZMK_BLE_THREAD_STACK_SIZE
-    default 1024
+	default 1024
 
 endif # BOARD_WALARC_LEFT || BOARD_WALARC_RIGHT

@@ -10,12 +10,15 @@
     model = "walarc_right";
     compatible = "halfr,walarc_right", "halfr,walarc";
 
+    chosen {
+        zmk,ext-power = &vperiph_pwr;
+    };
+
     kscan0: kscan_0 {
         compatible = "zmk,kscan-gpio-direct";
         wakeup-source;
         debounce-press-ms = <1>;
         debounce-release-ms = <5>;
-        col-offset = <22>;
 
         input-gpios
             = <&gpio1  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW1  / SW_R0C0 */
@@ -73,4 +76,8 @@
     pinctrl-0 = <&i2c1_default>;
     pinctrl-1 = <&i2c1_sleep>;
     pinctrl-names = "default", "sleep";
+};
+
+&matrix_transform0 {
+    col-offset = <22>;
 };
