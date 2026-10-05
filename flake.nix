@@ -1,5 +1,5 @@
 {
-  description = "Walarc ZMK Firmware Configuration";
+  description = "Personal ZMK Firmware Configuration (Walarc & HAL9000)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -14,9 +14,10 @@
     forAllSystems = nixpkgs.lib.genAttrs (nixpkgs.lib.attrNames zmk-nix.packages);
   in {
     packages = forAllSystems (system: rec {
-      default = firmware;
+      default = walarc;
 
-      firmware = zmk-nix.legacyPackages.${system}.buildSplitKeyboard {
+      # Walarc (Holyiot 20046 / nRF5340)
+      walarc = zmk-nix.legacyPackages.${system}.buildSplitKeyboard {
         name = "walarc-firmware";
 
         src = nixpkgs.lib.sourceFilesBySuffices self [
@@ -25,8 +26,6 @@
         ];
 
         board = "walarc_%PART%";
-
-        # Update this hash after updating west.yml with: nix run .#update
         zephyrDepsHash = "";
 
         meta = {
@@ -56,7 +55,30 @@
         zephyrDepsHash = "";
       };
 
-      flash = zmk-nix.packages.${system}.flash.override { inherit firmware; };
+      # HAL9000 (nice!nano v2)
+      hal9000 = zmk-nix.legacyPackages.${system}.buildSplitKeyboard {
+        name = "hal9000-firmware";
+        src = nixpkgs.lib.sourceFilesBySuffices self [
+          ".board" ".c" ".h" ".cmake" ".conf" ".defconfig" ".dts" ".dtsi"
+          ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
+        ];
+        board = "nice_nano_v2";
+        shield = "hal9000_%PART%";
+        zephyrDepsHash = "";
+      };
+
+      hal9000_dongle = zmk-nix.legacyPackages.${system}.buildKeyboard {
+        name = "hal9000-dongle";
+        src = nixpkgs.lib.sourceFilesBySuffices self [
+          ".board" ".c" ".h" ".cmake" ".conf" ".defconfig" ".dts" ".dtsi"
+          ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
+        ];
+        board = "nice_nano_v2";
+        shield = "hal9000_dongle";
+        zephyrDepsHash = "";
+      };
+
+      flash = zmk-nix.packages.${system}.flash.override { firmware = walarc; };
       update = zmk-nix.packages.${system}.update;
     });
 

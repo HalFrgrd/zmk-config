@@ -1,0 +1,14 @@
+file_format: "1"
+id: hal9000
+name: hal9000
+type: shield
+url: https://github.com/kata0510/hal9000
+requires: [pro_micro]
+exposes: [i2c_oled]
+features:
+  - keys
+  - display
+siblings:
+  - hal9000_left
+  - hal9000_right
+  - hal9000_dongle
