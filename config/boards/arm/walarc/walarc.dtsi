@@ -14,6 +14,18 @@
         zephyr,code-partition = &code_partition;
         zephyr,sram = &sram0;
         zephyr,flash = &flash0;
+        zephyr,ipc_shm = &sram0_shared;
+    };
+
+    reserved-memory {
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges;
+
+        sram0_shared: memory@20070000 {
+            /* 64KB shared SRAM for IPC between cpuapp and cpunet */
+            reg = <0x20070000 0x10000>;
+        };
     };
 
     /*
@@ -71,6 +83,10 @@
 
 &gpio1 {
     status = "okay";
+};
+
+&sram0 {
+    reg = <0x20000000 0x70000>;
 };
 
 &flash0 {
