@@ -1,0 +1,13 @@
+manifest:
+  remotes:
+    - name: halfrgrd
+      url-base: https://github.com/HalFrgrd
+    - name: zmkfirmware
+      url-base: https://github.com/zmkfirmware
+  projects:
+    - name: zmk
+      remote: halfrgrd
+      revision: main
+      import: app/nano.yml
+  self:
+    path: config

@@ -1,0 +1,8 @@
+build/
+.west/
+result
+result-*
+.direnv/
+*.uf2
+*.hex
+*.bin

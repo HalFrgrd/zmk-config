@@ -1,0 +1,92 @@
+/*
+ * Copyright (c) 2026 The ZMK Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <nordic/nrf5340_cpuapp_qkaa.dtsi>
+#include <dt-bindings/zmk/matrix_transform.h>
+
+/ {
+    chosen {
+        zmk,kscan = &kscan0;
+        zmk,matrix-transform = &matrix_transform0;
+        zmk,battery = &vbatt;
+        zephyr,code-partition = &code_partition;
+        zephyr,sram = &sram0;
+        zephyr,flash = &flash0;
+    };
+
+    /*
+     * Direct GPIO Keymap Transform
+     * Left half keys: indices 0..21 (SW1-SW20, SW24, SW25)
+     * Right half keys: indices 22..43 (SW1-SW20, SW24, SW25 offset by 22)
+     */
+    matrix_transform0: keymap_transform_0 {
+        compatible = "zmk,matrix-transform";
+        columns = <44>;
+        rows = <1>;
+        map = <
+            /* Left Half */
+            RC(0, 0)  RC(0, 1)  RC(0, 2)  RC(0, 3)  RC(0, 4)                                              RC(0, 22) RC(0, 23) RC(0, 24) RC(0, 25) RC(0, 26)
+            RC(0, 5)  RC(0, 6)  RC(0, 7)  RC(0, 8)  RC(0, 9)                                              RC(0, 27) RC(0, 28) RC(0, 29) RC(0, 30) RC(0, 31)
+            RC(0, 10) RC(0, 11) RC(0, 12) RC(0, 13) RC(0, 14)                                             RC(0, 32) RC(0, 33) RC(0, 34) RC(0, 35) RC(0, 36)
+            RC(0, 15) RC(0, 16) RC(0, 17) RC(0, 18) RC(0, 19)                                             RC(0, 37) RC(0, 38) RC(0, 39) RC(0, 40) RC(0, 41)
+                                          RC(0, 20) RC(0, 21)                                   RC(0, 42) RC(0, 43)
+        >;
+    };
+
+    /* Battery Voltage Divider: R7=1M, R8=1M (2:1 divider) on AIN7 (P0.28) */
+    vbatt: vbatt {
+        compatible = "zmk,battery-voltage-divider";
+        io-channels = <&adc 7>;
+        output-ohms = <1000000>;
+        full-ohms = <(1000000 + 1000000)>;
+    };
+};
+
+/* High Voltage Mode & Regulators */
+&vregmain {
+    regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
+};
+
+&vregradio {
+    regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
+};
+
+&vregh {
+    status = "okay";
+};
+
+&adc {
+    status = "okay";
+};
+
+&gpiote {
+    status = "okay";
+};
+
+&gpio0 {
+    status = "okay";
+};
+
+&gpio1 {
+    status = "okay";
+};
+
+&flash0 {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        code_partition: partition@0 {
+            label = "code";
+            reg = <0x00000000 0x000ec000>;
+        };
+
+        storage_partition: partition@ec000 {
+            label = "storage";
+            reg = <0x000ec000 0x00014000>;
+        };
+    };
+};

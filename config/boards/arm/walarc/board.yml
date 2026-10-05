@@ -1,0 +1,13 @@
+boards:
+  - name: walarc_left
+    vendor: halfr
+    socs:
+      - name: nrf5340
+        variants:
+          - cpucluster: cpuapp
+  - name: walarc_right
+    vendor: halfr
+    socs:
+      - name: nrf5340
+        variants:
+          - cpucluster: cpuapp

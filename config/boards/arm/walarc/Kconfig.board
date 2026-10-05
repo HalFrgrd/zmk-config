@@ -1,0 +1,12 @@
+# Copyright (c) 2026 The ZMK Contributors
+# SPDX-License-Identifier: MIT
+
+config BOARD_WALARC_LEFT
+    bool "Walarc Left"
+    depends on SOC_NRF5340_CPUAPP_QKAA
+    select ZMK_BOARD_COMPAT
+
+config BOARD_WALARC_RIGHT
+    bool "Walarc Right"
+    depends on SOC_NRF5340_CPUAPP_QKAA
+    select ZMK_BOARD_COMPAT
