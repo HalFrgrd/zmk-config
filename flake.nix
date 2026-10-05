@@ -79,6 +79,26 @@
         zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
       };
 
+      # Network Core BLE Controller (hci_rpmsg for nRF5340)
+      cpunet = zmk-nix.legacyPackages.${system}.buildZephyrPackage {
+        name = "hci-rpmsg";
+        src = nixpkgs.lib.sourceFilesBySuffices self [
+          ".board" ".c" ".h" ".cmake" ".conf" ".defconfig" ".dts" ".dtsi"
+          ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
+        ];
+        zephyrDepsHash = "sha256-djyqrcKehPpjVqcYvTLojK9ILq2IcXRpwu3NFF725xc=";
+        westBuildFlags = [
+          "-b" "nrf5340dk/nrf5340/cpunet"
+          "zephyr/samples/bluetooth/hci_rpmsg"
+        ];
+        installPhase = ''
+          runHook preInstall
+          mkdir -p $out
+          cp zephyr/zephyr.hex $out/hci_rpmsg.hex
+          runHook postInstall
+        '';
+      };
+
       flash = zmk-nix.packages.${system}.flash.override { firmware = walarc; };
       update = zmk-nix.packages.${system}.update;
     });
