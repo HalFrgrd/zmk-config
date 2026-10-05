@@ -7,7 +7,7 @@ manifest:
   projects:
     - name: zmk
       remote: halfrgrd
-      revision: 
-      import: app/nano.yml
+      revision: 5b51501fead672c41b5cfb396f3dafe0894bf4e9  # main
+      import: app/west.yml
   self:
     path: config
