@@ -27,7 +27,7 @@
         board = "walarc_%PART%";
 
         # Update this hash after updating west.yml with: nix run .#update
-        zephyrDepsHash = "sha256-F03oJNHWmHlpFc1JHyvqX02WL+Pg6ZcNWpCaiDfJANA=";
+        zephyrDepsHash = "";
 
         meta = {
           description = "Walarc Low Profile Split Keyboard Firmware (ZMK / nRF5340)";
@@ -43,7 +43,7 @@
           ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
         ];
         board = "walarc_left";
-        zephyrDepsHash = "sha256-F03oJNHWmHlpFc1JHyvqX02WL+Pg6ZcNWpCaiDfJANA=";
+        zephyrDepsHash = "";
       };
 
       walarc_right = zmk-nix.legacyPackages.${system}.buildKeyboard {
@@ -53,7 +53,7 @@
           ".json" ".keymap" ".overlay" ".shield" ".yml" ".yaml" "_defconfig"
         ];
         board = "walarc_right";
-        zephyrDepsHash = "sha256-F03oJNHWmHlpFc1JHyvqX02WL+Pg6ZcNWpCaiDfJANA=";
+        zephyrDepsHash = "";
       };
 
       flash = zmk-nix.packages.${system}.flash.override { inherit firmware; };
