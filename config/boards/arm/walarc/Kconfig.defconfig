@@ -20,7 +20,10 @@ config ZMK_KEYBOARD_NAME
 	default "Walarc Right"
 
 config ZMK_SPLIT_ROLE_CENTRAL
-	default n
+	default y
+
+config ZMK_USB
+	default y
 
 endif # BOARD_WALARC_RIGHT
 

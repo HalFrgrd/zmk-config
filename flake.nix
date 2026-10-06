@@ -131,7 +131,12 @@
     });
 
     devShells = forAllSystems (system: {
-      default = zmk-nix.devShells.${system}.default;
+      default = zmk-nix.devShells.${system}.default.overrideAttrs (old: {
+        nativeBuildInputs = (old.nativeBuildInputs or []) ++ [
+          nixpkgs.legacyPackages.${system}.probe-rs-tools
+          nixpkgs.legacyPackages.${system}.openocd
+        ];
+      });
     });
   };
 }
