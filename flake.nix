@@ -169,6 +169,9 @@
           CONFIG_CLOCK_CONTROL_NRF_K32SRC_XTAL=n
           CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC_CALIBRATION=y
           CONFIG_CLOCK_CONTROL_NRF_K32SRC_500PPM=y
+          CONFIG_NRF_APPROTECT_LOCK=n
+          CONFIG_NRF_APPROTECT_USE_UICR=y
+          CONFIG_NRF_APPROTECT_USER_HANDLING=n
         '';
       in zmk-nix.legacyPackages.${system}.buildZephyrPackage {
         name = "hci-ipc";
@@ -222,6 +225,12 @@
           CONFIG_RETENTION_BOOT_MODE=y
           CONFIG_BOOT_SERIAL_BOOT_MODE=y
           CONFIG_BOOT_SERIAL_ENTRANCE_GPIO=y
+
+          CONFIG_NRF_APPROTECT_LOCK=n
+          CONFIG_NRF_SECURE_APPROTECT_LOCK=n
+          CONFIG_NRF_APPROTECT_USE_UICR=y
+          CONFIG_NRF_SECURE_APPROTECT_USE_UICR=y
+          CONFIG_NRF_APPROTECT_USER_HANDLING=n
         '';
         mcubootOverlay = nixpkgs.legacyPackages.${system}.writeText "mcuboot.overlay" ''
           / {

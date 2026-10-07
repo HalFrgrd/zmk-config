@@ -19,31 +19,57 @@
  * 0x5 = 3.3V
  */
 #define UICR_VREGHVOUT_3V0 0x4UL
+#define UICR_APPROTECT_PALL_UNPROTECTED 0x50FA50FAUL
 
-static int walarc_init_reghv(void)
+static int walarc_init_uicr(void)
 {
-    uint32_t current_val = NRF_UICR_S->VREGHVOUT & UICR_VREGHVOUT_VREGHVOUT_Msk;
+    bool need_reset = false;
+    uint32_t current_vreg = NRF_UICR_S->VREGHVOUT & UICR_VREGHVOUT_VREGHVOUT_Msk;
+    uint32_t current_approtect = NRF_UICR_S->APPROTECT;
+    uint32_t current_sec_approtect = NRF_UICR_S->SECUREAPPROTECT;
 
-    if (current_val != UICR_VREGHVOUT_3V0) {
+    if (current_vreg != UICR_VREGHVOUT_3V0 ||
+        current_approtect != UICR_APPROTECT_PALL_UNPROTECTED ||
+        current_sec_approtect != UICR_APPROTECT_PALL_UNPROTECTED) {
+
         /* Enable write to UICR / Flash controller */
         NRF_NVMC_S->CONFIG = NVMC_CONFIG_WEN_Wen << NVMC_CONFIG_WEN_Pos;
         while (NRF_NVMC_S->READY == NVMC_READY_READY_Busy) {
         }
 
-        NRF_UICR_S->VREGHVOUT = UICR_VREGHVOUT_3V0;
-        while (NRF_NVMC_S->READY == NVMC_READY_READY_Busy) {
+        if (current_vreg != UICR_VREGHVOUT_3V0) {
+            NRF_UICR_S->VREGHVOUT = UICR_VREGHVOUT_3V0;
+            while (NRF_NVMC_S->READY == NVMC_READY_READY_Busy) {
+            }
+            need_reset = true;
+        }
+
+        if (current_approtect != UICR_APPROTECT_PALL_UNPROTECTED) {
+            NRF_UICR_S->APPROTECT = UICR_APPROTECT_PALL_UNPROTECTED;
+            while (NRF_NVMC_S->READY == NVMC_READY_READY_Busy) {
+            }
+            need_reset = true;
+        }
+
+        if (current_sec_approtect != UICR_APPROTECT_PALL_UNPROTECTED) {
+            NRF_UICR_S->SECUREAPPROTECT = UICR_APPROTECT_PALL_UNPROTECTED;
+            while (NRF_NVMC_S->READY == NVMC_READY_READY_Busy) {
+            }
+            need_reset = true;
         }
 
         NRF_NVMC_S->CONFIG = NVMC_CONFIG_WEN_Ren << NVMC_CONFIG_WEN_Pos;
         while (NRF_NVMC_S->READY == NVMC_READY_READY_Busy) {
         }
 
-        /* Reset the SoC so the hardware reloads UICR and sets VREGH to 3.0V */
-        NVIC_SystemReset();
+        if (need_reset) {
+            /* Reset the SoC so the hardware reloads UICR */
+            NVIC_SystemReset();
+        }
     }
 
     return 0;
 }
 
-SYS_INIT(walarc_init_reghv, PRE_KERNEL_1, 0);
+SYS_INIT(walarc_init_uicr, PRE_KERNEL_1, 0);
 #endif
