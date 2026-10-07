@@ -31,7 +31,7 @@
             , <&gpio0 23 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW10 (Y) */
             , <&gpio1  5 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW9  (U) */
             , <&gpio1  7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW8  (I) */
-            , <&gpio1  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW7  (O) */
+            , <&gpio1 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW7  (O) -> MOD1_GPIO2. Because it seemed like gpio 1.09 wasn't working on my particular MCU */
             , <&gpio1  6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW6  (P) */
             , <&gpio0  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW15 (H) */
             , <&gpio0  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW14 (J) */
