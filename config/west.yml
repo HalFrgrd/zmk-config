@@ -6,10 +6,16 @@ manifest:
       url-base: https://github.com/zmkfirmware
     - name: petejohanson
       url-base: https://github.com/petejohanson
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
   projects:
     - name: zmk
       remote: halfrgrd
       revision: 5b51501fead672c41b5cfb396f3dafe0894bf4e9  # main
       import: app/west.yml
+    - name: mcuboot
+      remote: zephyrproject-rtos
+      revision: 346f7374ff4467e40b5594658f8ac67a5e9813c9
+      path: bootloader/mcuboot
   self:
     path: config

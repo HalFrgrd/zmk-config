@@ -10,6 +10,7 @@
     model = "walarc_right";
     compatible = "halfr,walarc_right", "halfr,walarc";
 
+#if __has_include(<dt-bindings/zmk/matrix_transform.h>)
     chosen {
         zmk,ext-power = &vperiph_pwr;
     };
@@ -51,6 +52,7 @@
         control-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>; /* VPERIPH_EN */
         init-delay-ms = <50>;
     };
+#endif
 };
 
 &pinctrl {

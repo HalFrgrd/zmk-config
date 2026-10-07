@@ -7,13 +7,5 @@ CONFIG_REGULATOR=y
 # Power up and release Network Core for BLE
 CONFIG_BOARD_ENABLE_CPUNET=y
 
-# Split role
-CONFIG_ZMK_SPLIT=y
-CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y
-
-# Connectivity
-CONFIG_ZMK_USB=y
-CONFIG_ZMK_BLE=y
-
 # Output
 CONFIG_BUILD_OUTPUT_HEX=y

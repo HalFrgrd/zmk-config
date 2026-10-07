@@ -1,36 +1,7 @@
 # Copyright (c) 2026 The ZMK Contributors
 # SPDX-License-Identifier: MIT
 
-if BOARD_WALARC_LEFT
-
-config ZMK_KEYBOARD_NAME
-	default "Walarc Left"
-
-config ZMK_SPLIT_ROLE_CENTRAL
-	default y
-
-config ZMK_USB
-	default y
-
-endif # BOARD_WALARC_LEFT
-
-if BOARD_WALARC_RIGHT
-
-config ZMK_KEYBOARD_NAME
-	default "Walarc Right"
-
-config ZMK_SPLIT_ROLE_CENTRAL
-	default y
-
-config ZMK_USB
-	default y
-
-endif # BOARD_WALARC_RIGHT
-
 if BOARD_WALARC_LEFT || BOARD_WALARC_RIGHT
-
-config ZMK_SPLIT
-	default y
 
 config BOARD_ENABLE_CPUNET
 	default y
@@ -44,9 +15,6 @@ config GPIO
 config PINCTRL
 	default y
 
-config ZMK_BLE
-	default y
-
 config BT_HCI_IPC
 	default y if BT
 
@@ -57,7 +25,16 @@ config HEAP_MEM_POOL_ADD_SIZE_BOARD
 config MAIN_STACK_SIZE
 	default 2048
 
-config ZMK_BLE_THREAD_STACK_SIZE
-	default 1024
+config CLOCK_CONTROL_NRF_K32SRC_RC
+	default y
+
+config CLOCK_CONTROL_NRF_K32SRC_XTAL
+	default n
+
+config CLOCK_CONTROL_NRF_K32SRC_RC_CALIBRATION
+	default y
+
+config CLOCK_CONTROL_NRF_K32SRC_500PPM
+	default y
 
 endif # BOARD_WALARC_LEFT || BOARD_WALARC_RIGHT

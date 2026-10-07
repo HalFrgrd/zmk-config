@@ -4,14 +4,19 @@
  */
 
 #include <nordic/nrf5340_cpuapp_qkaa.dtsi>
+#if __has_include(<dt-bindings/zmk/matrix_transform.h>)
 #include <dt-bindings/zmk/matrix_transform.h>
+#endif
 
 / {
     chosen {
+#if __has_include(<dt-bindings/zmk/matrix_transform.h>)
         zmk,kscan = &kscan0;
         zmk,matrix-transform = &matrix_transform0;
         zmk,battery = &vbatt;
-        zephyr,code-partition = &code_partition;
+#endif
+        zephyr,code-partition = &slot0_partition;
+        zephyr,settings-partition = &storage_partition;
         zephyr,sram = &sram0;
         zephyr,flash = &flash0;
         zephyr,ipc_shm = &sram0_shared;
@@ -29,6 +34,7 @@
         };
     };
 
+#if __has_include(<dt-bindings/zmk/matrix_transform.h>)
     /*
      * Direct GPIO Keymap Transform
      * Left half keys: indices 0..21 (SW1-SW20, SW24, SW25)
@@ -55,6 +61,7 @@
         output-ohms = <1000000>;
         full-ohms = <(1000000 + 1000000)>;
     };
+#endif
 };
 
 /* High Voltage Mode & Regulators */
@@ -101,9 +108,19 @@ zephyr_udc0: &usbd {
         #address-cells = <1>;
         #size-cells = <1>;
 
-        code_partition: partition@0 {
-            label = "code";
-            reg = <0x00000000 0x000ec000>;
+        boot_partition: partition@0 {
+            label = "mcuboot";
+            reg = <0x00000000 0x00010000>;
+        };
+
+        slot0_partition: partition@10000 {
+            label = "image-0";
+            reg = <0x00010000 0x0006e000>;
+        };
+
+        slot1_partition: partition@7e000 {
+            label = "image-1";
+            reg = <0x0007e000 0x0006e000>;
         };
 
         storage_partition: partition@ec000 {

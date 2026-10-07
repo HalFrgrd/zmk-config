@@ -48,12 +48,69 @@ nix build .#hal9000_right
 
 ## Flashing the Holyiot 20046 (nRF5340)
 
-The Holyiot 20046 breaks out SWD via `SWDIO` (Pad 3), `SWCLK` (Pad 2), `RESET` (Pad 4), and `GND` (Pads 44/45).
+### ⚠️ Critical Finding: `probe-rs` Dual-Core Bug & Fix (PR #4233)
+The nRF5340 is a dual-core SoC (Application Core + Network Core). On older versions of `probe-rs` (<= v0.32.0), cross-core flashing suffered from two critical bugs ([Issue #3053](https://github.com/probe-rs/probe-rs/issues/3053)):
+1. **Cross-core wipe / lock:** Erasing or unlocking one core triggered a security mass-erase that wiped the other core.
+2. **`Erasing 2` timeout:** Flashing a combined image containing both cores timed out because `probe-rs` checked AP1 (Network Core) before releasing `RESET.NETWORK.FORCEOFF`.
+
+**This was fixed in [PR #4233](https://github.com/probe-rs/probe-rs/pull/4233)** (*"fix(nrf53): restore network access across app resets"*, merged Aug 9, 2026).
+
+#### Required `probe-rs` Installation
+Install `probe-rs` built from `master` (post-v0.32.0):
+```bash
+cargo install --git https://github.com/probe-rs/probe-rs --locked probe-rs-tools
+```
+
+---
+
+### SWD Pinout (Header J4)
+The Holyiot 20046 module SWD signals are routed to the 4-pin 1.27mm header **J4**:
+* **Pin 1:** `SWCLK`
+* **Pin 2:** `SWDIO`
+* **Pin 3:** `VSWD` (Target VDD sense)
+* **Pin 4:** `GND`
+
+*Note: Ensure the board is powered (USB-C connected or battery switch ON) when flashing.*
+
+---
+
+### Initial SWD Flashing (One-Shot Unified Flashing)
+
+Using the updated `probe-rs`, you can flash MCUboot, ZMK, and the BLE Network Core in a single pass:
 
 ```bash
-# Application Core (ZMK):
-nrfjprog --program result/walarc_left.hex --sectorerase --reset --family NRF53 --coprocessor CP_APPLICATION
+# Left Half:
+sudo probe-rs download --chip nRF5340_xxAA --speed 500 --binary-format hex --verify walarc_left_full.hex --allow-erase-all
 
-# Network Core (BLE Controller):
-nrfjprog --program result/cpunet.hex --sectorerase --reset --family NRF53 --coprocessor CP_NETWORK
+# Right Half:
+sudo probe-rs download --chip nRF5340_xxAA --speed 500 --binary-format hex --verify walarc_right_full.hex --allow-erase-all
 ```
+
+#### Memory Layout in `walarc_*_full.hex`:
+* `0x00000000 - 0x0000C2DC`: MCUboot Bootloader (Application Core)
+* `0x00010000 - 0x00034110`: ZMK Keyboard Firmware (Application Core `slot0`)
+* `0x01000000 - 0x0101F64C`: Zephyr HCI IPC BLE Controller (Network Core)
+
+#### Alternative: Application-Only Flashing (`APPONLY`)
+If the Network Core is already flashed and you only want to reflash the Application Core without touching or wiping the Network Core, use the dedicated target introduced in PR #4233:
+```bash
+sudo probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_left_mcuboot_combined.hex --allow-erase-all
+```
+
+---
+
+### USB Firmware Upgrades via MCUboot (No SWD Needed!)
+
+Once MCUboot is installed, future ZMK updates can be flashed over USB without any programmer wires:
+
+1. **Enter Bootloader Mode:**
+   * Plug in USB while holding the **Space key (`SW25`)**, OR
+   * Tap Reset (`SW21`) — the bootloader waits 1.5 seconds for incoming DFU packets, OR
+   * Press the `&bootloader` keycode on the `ADJUST` layer.
+   * Verify `Walarc Bootloader` enumerates on `/dev/ttyACM0`.
+
+2. **Upload New Firmware:**
+   ```bash
+   uvx smpmgr --port /dev/ttyACM0 upgrade result/walarc_left.signed.bin
+   ```
+   *(Or `walarc_right.signed.bin` for the right half).*

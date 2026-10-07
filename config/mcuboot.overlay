@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 The ZMK Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
+/ {
+    chosen {
+        zephyr,code-partition = &boot_partition;
+    };
+
+    aliases {
+        mcuboot-button0 = &boot_button;
+    };
+
+    buttons {
+        compatible = "gpio-keys";
+        boot_button: boot_button {
+            gpios = <&gpio0 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+            label = "Boot Button (Space SW25)";
+        };
+    };
+};
+
+&zephyr_udc0 {
+    status = "okay";
+    cdc_acm_uart0: cdc_acm_uart0 {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};
