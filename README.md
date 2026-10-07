@@ -74,28 +74,27 @@ The Holyiot 20046 module SWD signals are routed to the 4-pin 1.27mm header **J4*
 
 ---
 
-### Initial SWD Flashing (One-Shot Unified Flashing)
+### Initial SWD Flashing (Two-Step Dual-Core Programming)
 
-Using the updated `probe-rs`, you can flash MCUboot, ZMK, and the BLE Network Core in a single pass:
+Due to nRF5340 dual-core architecture (where resetting Core 0 triggers `NETWORK.FORCEOFF`), attempting to flash both cores in a single combined hex can trigger a timeout at `Erasing 2`. 
 
+The reliable, proven sequence uses the dedicated `nRF5340_xxAA_APPONLY` target introduced in PR #4233:
+
+#### Step 1: Program the Network Core (`hci_ipc`)
+```bash
+sudo probe-rs download --chip nRF5340_xxAA --speed 500 --binary-format hex --verify result-cpunet/hci_ipc.hex --allow-erase-all
+```
+*This mass-erases the chip, clears locks, and programs the Zephyr BLE radio controller on Core 1.*
+
+#### Step 2: Program the Application Core (`APPONLY`: MCUboot + ZMK)
 ```bash
 # Left Half:
-sudo probe-rs download --chip nRF5340_xxAA --speed 500 --binary-format hex --verify walarc_left_full.hex --allow-erase-all
+sudo probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_left_app.hex --allow-erase-all
 
 # Right Half:
-sudo probe-rs download --chip nRF5340_xxAA --speed 500 --binary-format hex --verify walarc_right_full.hex --allow-erase-all
+sudo probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_right_app.hex --allow-erase-all
 ```
-
-#### Memory Layout in `walarc_*_full.hex`:
-* `0x00000000 - 0x0000C2DC`: MCUboot Bootloader (Application Core)
-* `0x00010000 - 0x00034110`: ZMK Keyboard Firmware (Application Core `slot0`)
-* `0x01000000 - 0x0101F64C`: Zephyr HCI IPC BLE Controller (Network Core)
-
-#### Alternative: Application-Only Flashing (`APPONLY`)
-If the Network Core is already flashed and you only want to reflash the Application Core without touching or wiping the Network Core, use the dedicated target introduced in PR #4233:
-```bash
-sudo probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_left_mcuboot_combined.hex --allow-erase-all
-```
+*Because the target is `nRF5340_xxAA_APPONLY`, `--allow-erase-all` only erases Core 0 and leaves the Network Core completely intact.*
 
 ---
 

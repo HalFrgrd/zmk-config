@@ -6,6 +6,9 @@ if BOARD_WALARC_LEFT || BOARD_WALARC_RIGHT
 config BOARD_ENABLE_CPUNET
 	default y
 
+config NFCT_PINS_AS_GPIOS
+	default y
+
 config REGULATOR
 	default y
 

@@ -22,28 +22,28 @@
         debounce-release-ms = <5>;
 
         input-gpios
-            = <&gpio1 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW5  (Y) */
-            , <&gpio0 26 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW4  (U) */
-            , <&gpio0 25 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW3  (I) */
-            , <&gpio0 24 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW2  (O) */
-            , <&gpio1  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW1  (P) */
-            , <&gpio0 23 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW10 (H) */
-            , <&gpio1  5 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW9  (J) */
-            , <&gpio1  7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW8  (K) */
-            , <&gpio1  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW7  (L) */
-            , <&gpio1  6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW6  (;) */
-            , <&gpio0  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW15 (N) */
-            , <&gpio0  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW14 (M) */
-            , <&gpio0 19 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW13 (,) */
-            , <&gpio1  3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW12 (.) */
-            , <&gpio1  4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW11 (/) */
-            , <&gpio0 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW20 (BSPC) */
-            , <&gpio0 16 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW19 (ENTER) */
-            , <&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW18 (SQT) */
-            , <&gpio0 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW17 (MINUS) */
-            , <&gpio0 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW16 (EQUAL) */
-            , <&gpio0 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW25 (SPACE) */
-            , <&gpio0 15 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW24 (RAISE) */
+            = <&gpio1 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW5  (6) */
+            , <&gpio0 26 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW4  (7) */
+            , <&gpio0 25 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW3  (8) */
+            , <&gpio0 24 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW2  (9) */
+            , <&gpio1  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW1  (0) */
+            , <&gpio0 23 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW10 (Y) */
+            , <&gpio1  5 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW9  (U) */
+            , <&gpio1  7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW8  (I) */
+            , <&gpio1  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW7  (O) */
+            , <&gpio1  6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW6  (P) */
+            , <&gpio0  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW15 (H) */
+            , <&gpio0  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW14 (J) */
+            , <&gpio0 19 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW13 (K) */
+            , <&gpio1  3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW12 (L) */
+            , <&gpio1  4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW11 (RET) */
+            , <&gpio0 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW20 (N) */
+            , <&gpio0 16 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW19 (M) */
+            , <&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW18 (COMMA) */
+            , <&gpio0 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW17 (DOT) */
+            , <&gpio0 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW16 (FSLH) */
+            , <&gpio0 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW25 (BSPC) */
+            , <&gpio0 15 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW24 (SHIFT) */
             ;
     };
 
