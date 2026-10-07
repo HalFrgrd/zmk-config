@@ -215,8 +215,12 @@
           CONFIG_USB_DEVICE_VID=0x1d50
           CONFIG_USB_DEVICE_PID=0x615e
 
-          CONFIG_BOOT_SERIAL_WAIT_FOR_DFU=y
-          CONFIG_BOOT_SERIAL_WAIT_FOR_DFU_TIMEOUT=1500
+          CONFIG_BOOT_SERIAL_WAIT_FOR_DFU=n
+          CONFIG_BOOT_SERIAL_PIN_RESET=y
+          CONFIG_RETAINED_MEM=y
+          CONFIG_RETENTION=y
+          CONFIG_RETENTION_BOOT_MODE=y
+          CONFIG_BOOT_SERIAL_BOOT_MODE=y
           CONFIG_BOOT_SERIAL_ENTRANCE_GPIO=y
         '';
         mcubootOverlay = nixpkgs.legacyPackages.${system}.writeText "mcuboot.overlay" ''

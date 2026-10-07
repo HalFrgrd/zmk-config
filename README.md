@@ -104,9 +104,10 @@ sudo probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format h
 Once MCUboot is installed, future ZMK updates can be flashed over USB without any programmer wires:
 
 1. **Enter Bootloader Mode:**
-   * Plug in USB while holding the **Space key (`SW25`)**, OR
-   * Tap Reset (`SW21`) — the bootloader waits 1.5 seconds for incoming DFU packets, OR
-   * Press the `&bootloader` keycode on the `ADJUST` layer.
+   * **Press Reset (`SW21`)**: Pressing the physical reset button pulls `nRESET` low (`RESETREAS.RESETPIN`), signaling MCUboot via `CONFIG_BOOT_SERIAL_PIN_RESET=y` to enter DFU mode immediately.
+   * **Software Keycode**: Press the `&bootloader` keycode on the `ADJUST` layer (writes boot mode flag to `&gpregret1` retention register and reboots).
+   * **Emergency Fallback**: Plug in USB while holding the **Space key (`SW25`)** on `P0.14`.
+   * *Note: Normal USB plug-in or battery switch-on (`RESETREAS.POR`) skips DFU and boots ZMK instantly in < 5ms.*
    * Verify `Walarc Bootloader` enumerates on `/dev/ttyACM0`.
 
 2. **Upload New Firmware:**

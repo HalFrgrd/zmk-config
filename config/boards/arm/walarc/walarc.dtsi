@@ -21,6 +21,7 @@
         zephyr,flash = &flash0;
         zephyr,ipc_shm = &sram0_shared;
         zephyr,bt-hci = &bt_hci_ipc0;
+        zephyr,boot-mode = &boot_mode0;
     };
 
     reserved-memory {
@@ -91,6 +92,16 @@
 
 &gpio1 {
     status = "okay";
+};
+
+&gpregret1 {
+    status = "okay";
+
+    boot_mode0: boot_mode@0 {
+        compatible = "zephyr,retention";
+        status = "okay";
+        reg = <0x0 0x1>;
+    };
 };
 
 zephyr_udc0: &usbd {
