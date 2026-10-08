@@ -14,6 +14,8 @@
         zmk,kscan = &kscan0;
         zmk,matrix-transform = &matrix_transform0;
         zmk,battery = &vbatt;
+        zmk,ext-power = &vperiph_pwr;
+        zephyr,display = &walarc_lcd;
 #endif
         zephyr,code-partition = &slot0_partition;
         zephyr,settings-partition = &storage_partition;
@@ -61,6 +63,18 @@
         io-channels = <&adc 7>;
         output-ohms = <1000000>;
         full-ohms = <(1000000 + 1000000)>;
+    };
+
+    kscan0: kscan_0 {
+        compatible = "zmk,kscan-gpio-direct";
+        wakeup-source;
+        debounce-press-ms = <1>;
+        debounce-release-ms = <5>;
+    };
+
+    vperiph_pwr: vperiph-pwr {
+        compatible = "zmk,ext-power-generic";
+        init-delay-ms = <50>;
     };
 #endif
 };
@@ -138,5 +152,26 @@ zephyr_udc0: &usbd {
             label = "storage";
             reg = <0x000ec000 0x00014000>;
         };
+    };
+};
+
+&i2c1 {
+    status = "okay";
+    pinctrl-names = "default", "sleep";
+};
+
+walarc_mod1_spi: &spi2 {
+    status = "okay";
+    compatible = "nordic,nrf-spim";
+    pinctrl-names = "default", "sleep";
+
+    walarc_lcd: ls0xx@0 {
+        compatible = "sharp,ls0xx";
+        spi-max-frequency = <1000000>;
+        reg = <0>;
+        width = <160>;
+        height = <68>;
+        serial-vcom-inversion;
+        serial-vcom-interval = <33>;
     };
 };

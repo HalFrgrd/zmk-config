@@ -9,52 +9,44 @@
 / {
     model = "walarc_right";
     compatible = "halfr,walarc_right", "halfr,walarc";
+};
 
 #if __has_include(<dt-bindings/zmk/matrix_transform.h>)
-    chosen {
-        zmk,ext-power = &vperiph_pwr;
-        zephyr,display = &walarc_lcd;
-    };
-
-    kscan0: kscan_0 {
-        compatible = "zmk,kscan-gpio-direct";
-        wakeup-source;
-        debounce-press-ms = <1>;
-        debounce-release-ms = <5>;
-
-        input-gpios
-            = <&gpio1 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW5  (6) */
-            , <&gpio0 26 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW4  (7) */
-            , <&gpio0 25 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW3  (8) */
-            , <&gpio0 24 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW2  (9) */
-            , <&gpio1  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW1  (0) */
-            , <&gpio0 23 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW10 (Y) */
-            , <&gpio1  5 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW9  (U) */
-            , <&gpio1  7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW8  (I) */
-            , <&gpio1 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW7  (O) -> MOD1_GPIO2 */
-            , <&gpio1  6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW6  (P) */
-            , <&gpio0  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW15 (H) */
-            , <&gpio0  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW14 (J) */
-            , <&gpio0 19 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW13 (K) */
-            , <&gpio1  3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW12 (L) */
-            , <&gpio1  4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW11 (RET) */
-            , <&gpio0 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW20 (N) */
-            , <&gpio0 16 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW19 (M) */
-            , <&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW18 (COMMA) */
-            , <&gpio0 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW17 (DOT) */
-            , <&gpio0 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW16 (FSLH) */
-            , <&gpio0 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW25 (BSPC) */
-            , <&gpio0 15 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW24 (SHIFT) */
-            ;
-    };
-
-    vperiph_pwr: vperiph-pwr {
-        compatible = "zmk,ext-power-generic";
-        control-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>; /* VPERIPH_EN */
-        init-delay-ms = <50>;
-    };
-#endif
+&kscan0 {
+    input-gpios
+        = <&gpio1 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW5  (6) */
+        , <&gpio0 26 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW4  (7) */
+        , <&gpio0 25 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW3  (8) */
+        , <&gpio0 24 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW2  (9) */
+        , <&gpio1  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW1  (0) */
+        , <&gpio0 23 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW10 (Y) */
+        , <&gpio1  5 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW9  (U) */
+        , <&gpio1  7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW8  (I) */
+        , <&gpio1 12 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW7  (O) -> MOD1_GPIO2 */
+        , <&gpio1  6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW6  (P) */
+        , <&gpio0  8 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW15 (H) */
+        , <&gpio0  9 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW14 (J) */
+        , <&gpio0 19 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW13 (K) */
+        , <&gpio1  3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW12 (L) */
+        , <&gpio1  4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW11 (RET) */
+        , <&gpio0 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW20 (N) */
+        , <&gpio0 16 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW19 (M) */
+        , <&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW18 (COMMA) */
+        , <&gpio0 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW17 (DOT) */
+        , <&gpio0 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW16 (FSLH) */
+        , <&gpio0 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW25 (BSPC) */
+        , <&gpio0 15 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)> /* SW24 (SHIFT) */
+        ;
 };
+
+&vperiph_pwr {
+    control-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>; /* VPERIPH_EN */
+};
+
+&matrix_transform0 {
+    col-offset = <22>;
+};
+#endif
 
 &pinctrl {
     i2c1_default: i2c1_default {
@@ -92,31 +84,12 @@
 };
 
 &i2c1 {
-    status = "okay";
     pinctrl-0 = <&i2c1_default>;
     pinctrl-1 = <&i2c1_sleep>;
-    pinctrl-names = "default", "sleep";
 };
 
-walarc_mod1_spi: &spi2 {
-    status = "okay";
-    compatible = "nordic,nrf-spim";
+&walarc_mod1_spi {
     pinctrl-0 = <&spi2_default>;
     pinctrl-1 = <&spi2_sleep>;
-    pinctrl-names = "default", "sleep";
     cs-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
-
-    walarc_lcd: ls0xx@0 {
-        compatible = "sharp,ls0xx";
-        spi-max-frequency = <1000000>;
-        reg = <0>;
-        width = <160>;
-        height = <68>;
-        serial-vcom-inversion;
-        serial-vcom-interval = <33>;
-    };
-};
-
-&matrix_transform0 {
-    col-offset = <22>;
 };

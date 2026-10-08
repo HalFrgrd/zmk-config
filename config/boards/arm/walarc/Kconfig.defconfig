@@ -3,13 +3,14 @@
 
 if BOARD_WALARC_LEFT || BOARD_WALARC_RIGHT
 
+# Hardware & Regulators
+config REGULATOR
+	default y
+
 config BOARD_ENABLE_CPUNET
 	default y
 
 config NFCT_PINS_AS_GPIOS
-	default y
-
-config REGULATOR
 	default y
 
 config GPIO
@@ -28,4 +29,126 @@ config HEAP_MEM_POOL_ADD_SIZE_BOARD
 config MAIN_STACK_SIZE
 	default 2048
 
+# Bootloader & Memory Retention
+config BOOTLOADER_MCUBOOT
+	default y
+
+config MCUBOOT_GENERATE_UNSIGNED_IMAGE
+	default y
+
+config RETAINED_MEM
+	default y
+
+config RETENTION
+	default y
+
+config RETENTION_BOOT_MODE
+	default y
+
+# Flash and NVS storage
+config FLASH
+	default y
+
+config FLASH_PAGE_LAYOUT
+	default y
+
+config FLASH_MAP
+	default y
+
+config NVS
+	default y
+
+config SETTINGS
+	default y
+
+config MPU_ALLOW_FLASH_WRITE
+	default y
+
+config SOC_FLASH_NRF
+	default y
+
+config ZMK_SETTINGS_SAVE_DEBOUNCE
+	default 10000
+
+# Power & Peripherals
+config ZMK_EXT_POWER
+	default y
+
+config ZMK_BATTERY_REPORTING
+	default y
+
+config ZMK_SLEEP
+	default y
+
+config ZMK_IDLE_SLEEP_TIMEOUT
+	default 900000
+
+config ZMK_POINTING
+	default y
+
+# Display (Sharp LS0XX Memory LCD)
+config ZMK_DISPLAY
+	default y
+
+config ZMK_DISPLAY_BLANK_ON_IDLE
+	default n
+
+config ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE
+	default 4096
+
+config LV_Z_BITS_PER_PIXEL
+	default 1
+
+config LV_Z_MEM_POOL_SIZE
+	default 8192
+
+config LS0XX_VCOM_THREAD_PRIO
+	default 11
+
+config LV_Z_VDB_SIZE
+	default 100
+
+config LV_DPI_DEF
+	default 161
+
+# Display Widgets & Styling
+config ZMK_WIDGET_BATTERY_STATUS_SHOW_PERCENTAGE
+	default y
+
+config ZMK_DISPLAY_INVERT
+	default n
+
+# Windows BLE reconnect fix
+config BT_GATT_ENFORCE_SUBSCRIPTION
+	default n
+
 endif # BOARD_WALARC_LEFT || BOARD_WALARC_RIGHT
+
+if BOARD_WALARC_LEFT
+
+config ZMK_KEYBOARD_NAME
+	default "Walarc Left"
+
+config ZMK_SPLIT_ROLE_CENTRAL
+	default y
+
+config ZMK_USB
+	default y
+
+config ZMK_WIDGET_WPM_STATUS
+	default y
+
+endif # BOARD_WALARC_LEFT
+
+if BOARD_WALARC_RIGHT
+
+config ZMK_KEYBOARD_NAME
+	default "Walarc Right"
+
+config ZMK_SPLIT_ROLE_CENTRAL
+	default n
+
+config ZMK_WIDGET_PERIPHERAL_STATUS
+	default y
+
+endif # BOARD_WALARC_RIGHT
