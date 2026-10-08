@@ -145,6 +145,37 @@
         '';
       };
 
+      walarc_reset = zmk-nix.legacyPackages.${system}.buildKeyboard {
+        name = "walarc-settings-reset";
+        src = configSrc;
+        board = "walarc_left/nrf5340/cpuapp";
+        shield = "settings_reset";
+        zephyrDepsHash = "sha256-kWUghcKdvd9Sd/kPtwBXJh7x3aA0Obg04CaOmzR01ms=";
+        extraCmakeFlags = [ "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" ];
+        nativeBuildInputs = [ imgtoolPython ];
+        preConfigure = ''
+          westBuildFlagsArray+=("-DIMGTOOL=$westDeps/bootloader/mcuboot/scripts/imgtool.py")
+        '';
+        installPhase = ''
+          runHook preInstall
+          mkdir -p $out
+          if [ -f zephyr/zmk.signed.bin ]; then
+            cp zephyr/zmk.signed.bin $out/settings_reset.signed.bin
+            cp zephyr/zmk.signed.bin $out/settings_reset.bin
+          else
+            cp zephyr/zmk.bin $out/settings_reset.bin
+          fi
+          if [ -f zephyr/zmk.signed.hex ]; then
+            cp zephyr/zmk.signed.hex $out/settings_reset.signed.hex
+            cp zephyr/zmk.signed.hex $out/settings_reset.hex
+          else
+            cp zephyr/zmk.hex $out/settings_reset.hex
+          fi
+          cp zephyr/zmk.elf $out/settings_reset.elf
+          runHook postInstall
+        '';
+      };
+
       # HAL9000 (nice!nano v2)
       hal9000 = zmk-nix.legacyPackages.${system}.buildSplitKeyboard {
         name = "hal9000-firmware";
