@@ -16,6 +16,8 @@
         zmk,battery = &vbatt;
         zmk,ext-power = &vperiph_pwr;
         zephyr,display = &walarc_lcd;
+        zephyr,console = &cdc_acm_uart;
+        zephyr,shell-uart = &cdc_acm_uart;
 #endif
         zephyr,code-partition = &slot0_partition;
         zephyr,settings-partition = &storage_partition;
@@ -121,6 +123,10 @@
 zephyr_udc0: &usbd {
     compatible = "nordic,nrf-usbd";
     status = "okay";
+
+    cdc_acm_uart: cdc_acm_uart {
+        compatible = "zephyr,cdc-acm-uart";
+    };
 };
 
 &sram0 {
