@@ -43,10 +43,13 @@ LOG_MODULE_REGISTER(lpm013m126a, CONFIG_DISPLAY_LOG_LEVEL);
  * No Update (VCOM toggle):    0x00 | (vcom ? 0x40 : 0x00)
  * Followed by 1 dummy byte (total 16 clocks: 6 mode + 10 transfer).
  */
+#define LPM013M126A_CMD_UPDATE_4BIT  0x90
 #define LPM013M126A_CMD_UPDATE_1BIT  0x88
 #define LPM013M126A_CMD_ALL_CLEAR    0x20
 #define LPM013M126A_CMD_NO_UPDATE    0x00
 #define LPM013M126A_VCOM_BIT         0x40
+
+#define LPM013M126A_BYTES_PER_ROW_4BIT ((LPM013M126A_PANEL_WIDTH) / 2) /* 88 bytes */
 
 struct lpm013m126a_data {
     const struct device *dev;
@@ -55,10 +58,12 @@ struct lpm013m126a_data {
     struct k_work_delayable vcom_work;
 #endif
     bool vcom_state;
+    enum display_pixel_format pixel_format;
     /* Static buffers to avoid thread stack allocation for EasyDMA */
     uint8_t tx_header[2];
     uint8_t tx_dummy[2];
     uint8_t tx_cmd[2];
+    uint8_t tx_line_buf[LPM013M126A_BYTES_PER_ROW_4BIT];
 };
 
 struct lpm013m126a_config {
@@ -103,7 +108,7 @@ static void lpm013m126a_vcom_work_handler(struct k_work *work)
 }
 #endif
 
-static int lpm013m126a_clear(const struct device *dev)
+static int __maybe_unused lpm013m126a_clear(const struct device *dev)
 {
     const struct lpm013m126a_config *config = dev->config;
     struct lpm013m126a_data *data = dev->data;
@@ -167,6 +172,64 @@ static int lpm013m126a_update_display(const struct device *dev,
     return err;
 }
 
+static int lpm013m126a_update_display_color(const struct device *dev,
+                                            uint16_t start_line,
+                                            uint16_t num_lines,
+                                            const uint16_t *src_pixels,
+                                            uint16_t pitch)
+{
+    const struct lpm013m126a_config *config = dev->config;
+    struct lpm013m126a_data *dev_data = dev->data;
+    int err = 0;
+
+    k_mutex_lock(&dev_data->lock, K_FOREVER);
+
+    dev_data->vcom_state = !dev_data->vcom_state;
+    uint8_t vcom_flag = dev_data->vcom_state ? LPM013M126A_VCOM_BIT : 0;
+
+    for (uint16_t line = start_line; line < start_line + num_lines; line++) {
+        dev_data->tx_header[0] = (uint8_t)(LPM013M126A_CMD_UPDATE_4BIT | vcom_flag | ((line >> 8) & 0x03));
+        dev_data->tx_header[1] = (uint8_t)(line & 0xFF);
+
+        for (int i = 0; i < LPM013M126A_PANEL_WIDTH; i += 2) {
+            uint16_t c0 = src_pixels[i];
+            uint16_t c1 = src_pixels[i + 1];
+
+            /* Threshold RGB565 into binary color bits */
+            uint8_t r0 = ((c0 >> 11) & 0x1F) >= 8 ? 1 : 0;
+            uint8_t g0 = ((c0 >> 5) & 0x3F) >= 16 ? 1 : 0;
+            uint8_t b0 = (c0 & 0x1F) >= 8 ? 1 : 0;
+
+            uint8_t r1 = ((c1 >> 11) & 0x1F) >= 8 ? 1 : 0;
+            uint8_t g1 = ((c1 >> 5) & 0x3F) >= 16 ? 1 : 0;
+            uint8_t b1 = (c1 & 0x1F) >= 8 ? 1 : 0;
+
+            uint8_t p0 = (r0 << 7) | (g0 << 6) | (b0 << 5);
+            uint8_t p1 = (r1 << 3) | (g1 << 2) | (b1 << 1);
+
+            dev_data->tx_line_buf[i / 2] = p0 | p1;
+        }
+
+        struct spi_buf bufs[3] = {
+            { .buf = dev_data->tx_header, .len = sizeof(dev_data->tx_header) },
+            { .buf = dev_data->tx_line_buf, .len = LPM013M126A_BYTES_PER_ROW_4BIT },
+            { .buf = dev_data->tx_dummy, .len = sizeof(dev_data->tx_dummy) },
+        };
+        struct spi_buf_set line_set = {
+            .buffers = bufs,
+            .count = 3,
+        };
+
+        err |= spi_write_dt(&config->bus, &line_set);
+        k_busy_wait(6);
+        src_pixels += pitch;
+    }
+
+    k_mutex_unlock(&dev_data->lock);
+
+    return err;
+}
+
 static int lpm013m126a_blanking_off(const struct device *dev)
 {
     struct lpm013m126a_data *data = dev->data;
@@ -203,14 +266,11 @@ static int lpm013m126a_write(const struct device *dev, const uint16_t x,
                              const struct display_buffer_descriptor *desc,
                              const void *buf)
 {
+    struct lpm013m126a_data *data = dev->data;
+
     if (desc->width != LPM013M126A_PANEL_WIDTH) {
         LOG_ERR("Width must be %d", LPM013M126A_PANEL_WIDTH);
         return -EINVAL;
-    }
-
-    if (desc->pitch != desc->width) {
-        LOG_ERR("Unsupported mode");
-        return -ENOTSUP;
     }
 
     if ((y + desc->height) > LPM013M126A_PANEL_HEIGHT) {
@@ -223,24 +283,32 @@ static int lpm013m126a_write(const struct device *dev, const uint16_t x,
         return -EINVAL;
     }
 
-    return lpm013m126a_update_display(dev, y + 1, desc->height, buf);
+    if (data->pixel_format == PIXEL_FORMAT_RGB_565) {
+        uint16_t pitch = desc->pitch ? desc->pitch : desc->width;
+        return lpm013m126a_update_display_color(dev, y + 1, desc->height, (const uint16_t *)buf, pitch);
+    } else {
+        return lpm013m126a_update_display(dev, y + 1, desc->height, (const uint8_t *)buf);
+    }
 }
 
 static void lpm013m126a_get_capabilities(const struct device *dev,
                                          struct display_capabilities *caps)
 {
+    struct lpm013m126a_data *data = dev->data;
     memset(caps, 0, sizeof(struct display_capabilities));
     caps->x_resolution = LPM013M126A_PANEL_WIDTH;
     caps->y_resolution = LPM013M126A_PANEL_HEIGHT;
-    caps->supported_pixel_formats = PIXEL_FORMAT_MONO01;
-    caps->current_pixel_format = PIXEL_FORMAT_MONO01;
-    caps->screen_info = SCREEN_INFO_MONO_MSB_FIRST | SCREEN_INFO_X_ALIGNMENT_WIDTH;
+    caps->supported_pixel_formats = PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_MONO01;
+    caps->current_pixel_format = data->pixel_format;
+    caps->screen_info = SCREEN_INFO_X_ALIGNMENT_WIDTH;
 }
 
 static int lpm013m126a_set_pixel_format(const struct device *dev,
                                         const enum display_pixel_format pf)
 {
-    if (pf == PIXEL_FORMAT_MONO01) {
+    struct lpm013m126a_data *data = dev->data;
+    if (pf == PIXEL_FORMAT_RGB_565 || pf == PIXEL_FORMAT_MONO01) {
+        data->pixel_format = pf;
         return 0;
     }
     return -ENOTSUP;
@@ -254,6 +322,7 @@ static int lpm013m126a_init(const struct device *dev)
     data->dev = dev;
     k_mutex_init(&data->lock);
     data->vcom_state = false;
+    data->pixel_format = PIXEL_FORMAT_RGB_565;
     data->tx_dummy[0] = 0x00;
     data->tx_dummy[1] = 0x00;
 

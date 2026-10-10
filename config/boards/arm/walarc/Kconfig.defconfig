@@ -103,12 +103,19 @@ endchoice
 config ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE
 	default 4096
 
+choice ZMK_DISPLAY_STATUS_SCREEN
+	default ZMK_DISPLAY_STATUS_SCREEN_CUSTOM
+endchoice
+
 config LV_Z_BITS_PER_PIXEL
-	default 1
+	default 16
 
 choice LV_COLOR_DEPTH
-	default LV_COLOR_DEPTH_1
+	default LV_COLOR_DEPTH_16
 endchoice
+
+config LV_Z_FULL_REFRESH
+	default y
 
 config LV_Z_MEM_POOL_SIZE
 	default 16384
