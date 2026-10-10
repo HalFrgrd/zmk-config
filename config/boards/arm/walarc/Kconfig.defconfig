@@ -19,6 +19,9 @@ config GPIO
 config PINCTRL
 	default y
 
+config SPI
+	default y
+
 config BT_HCI_IPC
 	default y if BT
 
@@ -86,12 +89,16 @@ config ZMK_IDLE_SLEEP_TIMEOUT
 config ZMK_POINTING
 	default y
 
-# Display (Sharp LS0XX Memory LCD)
+# Display (JDI LPM013M126A Memory-in-Pixel LCD, 176x176)
 config ZMK_DISPLAY
 	default y
 
 config ZMK_DISPLAY_BLANK_ON_IDLE
 	default n
+
+choice ZMK_DISPLAY_WORK_QUEUE
+	default ZMK_DISPLAY_WORK_QUEUE_DEDICATED
+endchoice
 
 config ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE
 	default 4096
@@ -99,17 +106,18 @@ config ZMK_DISPLAY_DEDICATED_THREAD_STACK_SIZE
 config LV_Z_BITS_PER_PIXEL
 	default 1
 
-config LV_Z_MEM_POOL_SIZE
-	default 8192
+choice LV_COLOR_DEPTH
+	default LV_COLOR_DEPTH_1
+endchoice
 
-config LS0XX_VCOM_THREAD_PRIO
-	default 11
+config LV_Z_MEM_POOL_SIZE
+	default 16384
 
 config LV_Z_VDB_SIZE
 	default 100
 
 config LV_DPI_DEF
-	default 161
+	default 176
 
 # Display Widgets & Styling
 config ZMK_WIDGET_BATTERY_STATUS_SHOW_PERCENTAGE

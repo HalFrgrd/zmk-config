@@ -326,6 +326,7 @@
         nativeBuildInputs = (old.nativeBuildInputs or []) ++ [
           nixpkgs.legacyPackages.${system}.probe-rs-tools
           nixpkgs.legacyPackages.${system}.openocd
+          nixpkgs.legacyPackages.${system}.smpmgr
         ];
       });
     });
