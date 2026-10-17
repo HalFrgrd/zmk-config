@@ -100,9 +100,17 @@
             release-after-ms = <1000>;
             quick-release;
             ignore-modifiers;
-            lazy;
         };
 
+        sk_lazy: sticky_key_lazy {
+            compatible = "zmk,behavior-sticky-key";
+            #binding-cells = <1>;
+            bindings = <&kp>;
+            release-after-ms = <1000>;
+            quick-release;
+            ignore-modifiers;
+            lazy;
+        };
     };
 
     combos {
@@ -194,7 +202,7 @@
             display-name = "secondary";
 
             bindings = <
-&trans           &skq LGUI        &trans            &trans            &trans         &trans                       &trans    &trans    &trans    &trans    &trans     &trans
+&trans           &sk_lazy LGUI    &trans            &trans            &trans         &trans                       &trans    &trans    &trans    &trans    &trans     &trans
 &trans           &kp EXCL         &kp DQT           &kp SQT           &kp LPAR       &kp LBRC                     &kp GRAVE &kp TILDE &kp ASTRK &kp PLUS  &kp COLON  &trans
 &trans           &skq LALT        &kp TAB           &skq LSHFT        &skq LCTRL     &kp LBKT                     &kp LEFT  &kp DOWN  &kp UP    &kp RIGHT &kp SEMI   &trans
 &trans           &kp LC(Z)        &kp LC(X)         &kp LC(C)         &kp LC(V)      &kp LC(A) &trans   &trans    &kp EQUAL &kp MINUS &kp UNDER &kp PIPE  &kp BSLH   &trans
