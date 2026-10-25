@@ -1,0 +1,45 @@
+# Copyright (c) 2026 The ZMK Contributors
+# SPDX-License-Identifier: MIT
+
+description: Microchip MTCH6102 Low-Power Projected Capacitive Touch Controller
+
+compatible: "microchip,mtch6102"
+
+include: [i2c-device.yaml]
+
+properties:
+  int-gpios:
+    type: phandle-array
+    required: true
+    description: Interrupt pin (INT, active low, pulled up by MCU)
+
+  rx-channels:
+    type: int
+    default: 4
+    description: Number of X channels (NUMBEROFXCHANNELS, RX0..RX[N-1])
+
+  tx-channels:
+    type: int
+    default: 9
+    description: Number of Y channels (NUMBEROFYCHANNELS, RX[N]..RX[N+M-1])
+
+  sensitivity:
+    type: int
+    default: 2
+    description: Divisor applied to raw 12-bit coordinate deltas
+
+  tap-to-click:
+    type: boolean
+    description: Enable MTCH6102 built-in tap/click gesture reporting as Mouse Button 1
+
+  swap-xy:
+    type: boolean
+    description: Swap X and Y axes
+
+  invert-x:
+    type: boolean
+    description: Invert X axis direction
+
+  invert-y:
+    type: boolean
+    description: Invert Y axis direction

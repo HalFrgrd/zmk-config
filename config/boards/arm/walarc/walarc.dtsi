@@ -78,6 +78,29 @@
         compatible = "zmk,ext-power-generic";
         init-delay-ms = <50>;
     };
+
+    splits {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        trackpad_split: trackpad_split@0 {
+            compatible = "zmk,input-split";
+            reg = <0>;
+            device = <&walarc_trackpad>;
+        };
+    };
+
+    trackpad_listener: trackpad_listener {
+        compatible = "zmk,input-listener";
+        status = "disabled";
+        device = <&walarc_trackpad>;
+    };
+
+    split_trackpad_listener: split_trackpad_listener {
+        compatible = "zmk,input-listener";
+        status = "disabled";
+        device = <&trackpad_split>;
+    };
 #endif
 };
 
@@ -161,9 +184,21 @@ zephyr_udc0: &usbd {
     };
 };
 
-&i2c1 {
+walarc_mod2_i2c: &i2c1 {
     status = "okay";
+    compatible = "nordic,nrf-twim";
     pinctrl-names = "default", "sleep";
+
+#if __has_include(<dt-bindings/zmk/matrix_transform.h>)
+    walarc_trackpad: mtch6102@25 {
+        compatible = "microchip,mtch6102";
+        reg = <0x25>;
+        rx-channels = <4>;
+        tx-channels = <9>;
+        sensitivity = <2>;
+        tap-to-click;
+    };
+#endif
 };
 
 walarc_mod1_spi: &spi2 {

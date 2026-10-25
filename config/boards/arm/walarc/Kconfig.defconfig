@@ -22,6 +22,12 @@ config PINCTRL
 config SPI
 	default y
 
+config I2C
+	default y
+
+config INPUT
+	default y
+
 config BT_HCI_IPC
 	default y if BT
 
