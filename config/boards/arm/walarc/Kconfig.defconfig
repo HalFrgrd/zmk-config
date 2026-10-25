@@ -89,7 +89,7 @@ config ZMK_IDLE_SLEEP_TIMEOUT
 config ZMK_POINTING
 	default y
 
-# Display (JDI LPM013M126A Memory-in-Pixel LCD, 176x176)
+# Display (Sharp LS0XX Memory LCD, 68x160 portrait custom status screen)
 config ZMK_DISPLAY
 	default y
 
@@ -108,26 +108,37 @@ choice ZMK_DISPLAY_STATUS_SCREEN
 endchoice
 
 config LV_Z_BITS_PER_PIXEL
-	default 16
+	default 1
 
 choice LV_COLOR_DEPTH
-	default LV_COLOR_DEPTH_16
+	default LV_COLOR_DEPTH_1
 endchoice
-
-config LV_Z_FULL_REFRESH
-	default y
 
 config LV_Z_MEM_POOL_SIZE
 	default 16384
+
+config LS0XX_VCOM_THREAD_PRIO
+	default 11
 
 config LV_Z_VDB_SIZE
 	default 100
 
 config LV_DPI_DEF
-	default 176
+	default 161
 
-# Display Widgets & Styling
-config ZMK_WIDGET_BATTERY_STATUS_SHOW_PERCENTAGE
+config LV_USE_IMAGE
+	default y
+
+config LV_USE_CANVAS
+	default y
+
+config LV_FONT_MONTSERRAT_12
+	default y
+
+config LV_FONT_MONTSERRAT_14
+	default y
+
+config LV_FONT_MONTSERRAT_16
 	default y
 
 config ZMK_DISPLAY_INVERT
@@ -150,9 +161,6 @@ config ZMK_SPLIT_ROLE_CENTRAL
 config ZMK_USB
 	default y
 
-config ZMK_WIDGET_WPM_STATUS
-	default y
-
 endif # BOARD_WALARC_LEFT
 
 if BOARD_WALARC_RIGHT_NRF5340_CPUAPP || BOARD_WALARC_RIGHT
@@ -162,8 +170,5 @@ config ZMK_KEYBOARD_NAME
 
 config ZMK_SPLIT_ROLE_CENTRAL
 	default n
-
-config ZMK_WIDGET_PERIPHERAL_STATUS
-	default y
 
 endif # BOARD_WALARC_RIGHT
