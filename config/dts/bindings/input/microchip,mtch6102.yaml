@@ -5,13 +5,32 @@ description: Microchip MTCH6102 Low-Power Projected Capacitive Touch Controller
 
 compatible: "microchip,mtch6102"
 
-include: [i2c-device.yaml]
+include: [base.yaml]
 
 properties:
+  i2c-addr:
+    type: int
+    default: 0x25
+    description: 7-bit I2C address of MTCH6102 (default 0x25)
+
+  sda-gpios:
+    type: phandle-array
+    required: true
+    description: I2C SDA pin (J3 Pin 8 / I2C_SDA)
+
+  scl-gpios:
+    type: phandle-array
+    required: true
+    description: Primary I2C SCL pin (J3 Pin 6 / MOD2_SPI_CS on walarc_module_trackpad)
+
+  alt-scl-gpios:
+    type: phandle-array
+    description: Alternate I2C SCL pin (J3 Pin 7 / I2C_SCL)
+
   int-gpios:
     type: phandle-array
     required: true
-    description: Interrupt pin (INT, active low, pulled up by MCU)
+    description: Interrupt pin (J3 Pin 9 / MOD2_GPIO1, active low, pulled up by MCU)
 
   rx-channels:
     type: int

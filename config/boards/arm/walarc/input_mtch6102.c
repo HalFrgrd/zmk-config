@@ -1,44 +1,110 @@
 /*
  * Copyright (c) 2026 The ZMK Contributors
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: Apache-2.0
  *
- * Microchip MTCH6102 Low-Power Projected Capacitive Touchpad Driver
- * Configured for Walarc Module Slot 2 (MOD2 / J3):
+ * Microchip MTCH6102 Low-Power Projected Capacitive Touchpad Driver for ZMK
+ * Aligned with the SensWear reference driver (mtch6102.c / mtch6102_registers.h)
+ * and configured for Walarc Module Slot 2 (MOD2 / J3):
  *   - 4 X-channels (RX0..RX3 -> COL_0..COL_3)
  *   - 9 Y-channels (RX4..RX12 -> ROW_0..ROW_8)
- *   - Interrupt on MOD2_GPIO1 (active low, internal pull-up)
+ *   - Full 35-register configuration block (0x20..0x42) + MODE/MODECON + CMD.CFG polling
+ *   - Firmware ID verification (0x02, minor, 0x00, 0x12)
  */
 
 #define DT_DRV_COMPAT microchip_mtch6102
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
-#include <zephyr/drivers/i2c.h>
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <drivers/ext_power.h>
+#include <string.h>
 
-LOG_MODULE_REGISTER(mtch6102, CONFIG_INPUT_LOG_LEVEL);
+LOG_MODULE_REGISTER(mtch6102, LOG_LEVEL_INF);
 
-/* Core Status & Control Registers */
-#define MTCH6102_REG_FWMAJOR          0x00
-#define MTCH6102_REG_FWMINOR          0x01
-#define MTCH6102_REG_APPID_H          0x02
-#define MTCH6102_REG_APPID_L          0x03
-#define MTCH6102_REG_CMD              0x04
-#define MTCH6102_REG_MODE             0x05
+/* Core RAM Registers (0x00..0x06) */
+enum mtch6102_core_register_type {
+    mtch6102_core_FWMajor = 0x00,
+    mtch6102_core_FWMinor = 0x01,
+    mtch6102_core_APPIDH  = 0x02,
+    mtch6102_core_APPIDL  = 0x03,
+    mtch6102_core_CMD     = 0x04,
+    mtch6102_core_MODE    = 0x05,
+    mtch6102_core_MODECON = 0x06,
+};
 
-/* Touch & Gesture Output Registers (0x10..0x15) */
-#define MTCH6102_REG_TOUCHSTATE       0x10
-#define MTCH6102_REG_TOUCHX           0x11
-#define MTCH6102_REG_TOUCHY           0x12
-#define MTCH6102_REG_TOUCHLSB         0x13
-#define MTCH6102_REG_GESTURESTATE     0x14
-#define MTCH6102_REG_GESTUREDIAG      0x15
+/* Touch RAM Registers (0x10..0x15) */
+enum mtch6102_touch_register_type {
+    mtch6102_touch_TOUCHSTATE   = 0x10,
+    mtch6102_touch_TOUCHX       = 0x11,
+    mtch6102_touch_TOUCHY       = 0x12,
+    mtch6102_touch_TOUCHLSB     = 0x13,
+    mtch6102_touch_GESTURESTATE = 0x14,
+    mtch6102_touch_GESTUREDIAG  = 0x15,
+};
 
-/* Sensor Configuration Registers */
-#define MTCH6102_REG_NUM_X_CHANNELS   0x20
-#define MTCH6102_REG_NUM_Y_CHANNELS   0x21
+/* Configuration RAM Registers (0x20..0x43) */
+enum mtch6102_configuration_register_type {
+    mtch6102_config_NumberOfXChannels = 0x20,
+    mtch6102_config_NumberOfYChannels,
+    mtch6102_config_ScanCount,
+    mtch6102_config_TouchThreshX,
+    mtch6102_config_TouchThreshY,
+    mtch6102_config_ActivePeriodL,
+    mtch6102_config_ActivePeriodH,
+    mtch6102_config_IdlePeriodL,
+    mtch6102_config_IdlePeriodH,
+    mtch6102_config_IdleTimeout,
+    mtch6102_config_Hysteresis,
+    mtch6102_config_DebounceUp,
+    mtch6102_config_DebounceDown,
+    mtch6102_config_BaseIntervalL,
+    mtch6102_config_BaseIntervalH,
+    mtch6102_config_BasePosFilter,
+    mtch6102_config_BaseNegFilter,
+    mtch6102_config_FilterType,
+    mtch6102_config_FilterStrength,
+    mtch6102_config_BaseFilterType,
+    mtch6102_config_BaseFilterStrength,
+    mtch6102_config_LargeActivationThreshL,
+    mtch6102_config_LargeActivationThreshH,
+    mtch6102_config_HorizontalSwipeDistance,
+    mtch6102_config_VerticalSwipeDistance,
+    mtch6102_config_SwipeHoldBoundary,
+    mtch6102_config_TapDistance,
+    mtch6102_config_DistanceBetweenTaps,
+    mtch6102_config_TapHoldTimeL,
+    mtch6102_config_TapHoldTimeH,
+    mtch6102_config_GestureClickTime,
+    mtch6102_config_SwipeHoldThresh,
+    mtch6102_config_MinSwipeVelocity,
+    mtch6102_config_HorizontalGestureAngle,
+    mtch6102_config_VerticalGestureAngle,
+    mtch6102_config_I2CAddr,
+};
+
+#define MTCH6102_CONFIGURATION_REGISTER_COUNT \
+    ((uint8_t)(mtch6102_config_I2CAddr - mtch6102_config_NumberOfXChannels + 1U))
+
+#define MTCH6102_CONFIGURATION_INDEX(register_id) \
+    ((uint8_t)((register_id) - mtch6102_config_NumberOfXChannels))
+
+/* Gesture codes (0x14) */
+enum mtch6102_gesture_type {
+    mtch6102_gesture_None              = 0x00,
+    mtch6102_gesture_SingleClick       = 0x10,
+    mtch6102_gesture_ClickAndHold      = 0x11,
+    mtch6102_gesture_DoubleClick       = 0x20,
+    mtch6102_gesture_DownSwipe         = 0x31,
+    mtch6102_gesture_DownSwipeAndHold  = 0x32,
+    mtch6102_gesture_RightSwipe        = 0x41,
+    mtch6102_gesture_RightSwipeAndHold = 0x42,
+    mtch6102_gesture_UpSwipe           = 0x51,
+    mtch6102_gesture_UpSwipeAndHold    = 0x52,
+    mtch6102_gesture_LeftSwipe         = 0x61,
+    mtch6102_gesture_LeftSwipeAndHold  = 0x62,
+};
 
 /* CMD Register Bits (0x04) */
 #define MTCH6102_CMD_NV               BIT(7)
@@ -58,20 +124,27 @@ LOG_MODULE_REGISTER(mtch6102, CONFIG_INPUT_LOG_LEVEL);
 #define MTCH6102_TOUCHSTATE_GES       BIT(1)
 #define MTCH6102_TOUCHSTATE_LRG       BIT(2)
 
-/* GESTURESTATE Codes (0x14) */
-#define MTCH6102_GES_SINGLE_CLICK     0x10
-#define MTCH6102_GES_CLICK_AND_HOLD   0x11
-#define MTCH6102_GES_DOUBLE_CLICK     0x20
-#define MTCH6102_GES_DOWN_SWIPE       0x31
-#define MTCH6102_GES_RIGHT_SWIPE      0x41
-#define MTCH6102_GES_UP_SWIPE         0x51
-#define MTCH6102_GES_LEFT_SWIPE       0x61
-
 #define MTCH6102_CLICK_RELEASE_MS     30
-#define MTCH6102_POLL_FALLBACK_MS     5
+#define MTCH6102_ACTIVE_POLL_MS       12
+#define MTCH6102_RECOVERY_MS          100
+#define MTCH6102_PROBE_INTERVAL_MS    2000
+
+/* Half-period delay in microseconds (~50 kHz I2C clock for 13 kOhm internal pull-up) */
+#define I2C_HALF_PERIOD_US            10
+#define I2C_STRETCH_TIMEOUT_US        5000
+
+struct mtch6102_position {
+    bool touched;
+    uint16_t x;
+    uint16_t y;
+    uint8_t touch_state;
+};
 
 struct mtch6102_config {
-    struct i2c_dt_spec i2c;
+    uint8_t i2c_addr;
+    struct gpio_dt_spec sda_gpio;
+    struct gpio_dt_spec scl_gpio;
+    struct gpio_dt_spec alt_scl_gpio;
     struct gpio_dt_spec int_gpio;
     uint8_t rx_channels;
     uint8_t tx_channels;
@@ -84,29 +157,250 @@ struct mtch6102_config {
 
 struct mtch6102_data {
     const struct device *dev;
+    const struct gpio_dt_spec *active_scl;
     struct gpio_callback int_gpio_cb;
     struct k_work_delayable work;
     struct k_work_delayable click_release_work;
+    struct k_work_delayable probe_work;
     uint16_t prev_x;
     uint16_t prev_y;
     int16_t rem_x;
     int16_t rem_y;
+    uint32_t probe_count;
+    int64_t last_pos_log_ms;
+    uint8_t last_frame;
+    bool has_frame;
     bool prev_touch;
     bool holding_button;
     bool present;
+    bool irq_configured;
 };
 
-static int mtch6102_wait_cmd_clear(const struct i2c_dt_spec *i2c, uint8_t mask)
+/* --- Open-Drain Clock-Stretch-Safe I2C Transport --- */
+
+static inline void bb_sda_high(const struct gpio_dt_spec *sda)
 {
-    for (int i = 0; i < 25; i++) {
-        uint8_t cmd_val = 0;
-        int rc = i2c_reg_read_byte_dt(i2c, MTCH6102_REG_CMD, &cmd_val);
-        if (rc == 0 && (cmd_val & mask) == 0) {
-            return 0;
+    gpio_pin_set_raw(sda->port, sda->pin, 1);
+}
+
+static inline void bb_sda_low(const struct gpio_dt_spec *sda)
+{
+    gpio_pin_set_raw(sda->port, sda->pin, 0);
+}
+
+static inline int bb_sda_read(const struct gpio_dt_spec *sda)
+{
+    return (gpio_pin_get_raw(sda->port, sda->pin) > 0) ? 1 : 0;
+}
+
+static inline void bb_scl_low(const struct gpio_dt_spec *scl)
+{
+    gpio_pin_set_raw(scl->port, scl->pin, 0);
+}
+
+static inline int bb_scl_read(const struct gpio_dt_spec *scl)
+{
+    return (gpio_pin_get_raw(scl->port, scl->pin) > 0) ? 1 : 0;
+}
+
+static bool bb_scl_high_wait(const struct gpio_dt_spec *scl)
+{
+    gpio_pin_set_raw(scl->port, scl->pin, 1);
+    k_busy_wait(2);
+    for (int t = 0; t < I2C_STRETCH_TIMEOUT_US; t++) {
+        if (bb_scl_read(scl) == 1) {
+            /* Allow RC rise time from nRF V_IH (~1.4V) past MTCH6102 V_IH (0.7*VDD = 2.1V) */
+            k_busy_wait(4);
+            return true;
         }
-        k_msleep(2);
+        k_busy_wait(1);
     }
-    return -ETIMEDOUT;
+    return false;
+}
+
+static void bb_bus_recover(const struct gpio_dt_spec *sda, const struct gpio_dt_spec *scl)
+{
+    bb_sda_high(sda);
+    bb_scl_high_wait(scl);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+
+    for (int i = 0; i < 9; i++) {
+        if (bb_sda_read(sda) == 1) {
+            break;
+        }
+        bb_scl_low(scl);
+        k_busy_wait(I2C_HALF_PERIOD_US);
+        bb_scl_high_wait(scl);
+        k_busy_wait(I2C_HALF_PERIOD_US);
+    }
+
+    bb_sda_low(sda);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_scl_high_wait(scl);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_sda_high(sda);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+}
+
+static void bb_start(const struct gpio_dt_spec *sda, const struct gpio_dt_spec *scl)
+{
+    bb_sda_high(sda);
+    bb_scl_high_wait(scl);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_sda_low(sda);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_scl_low(scl);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+}
+
+static void bb_stop(const struct gpio_dt_spec *sda, const struct gpio_dt_spec *scl)
+{
+    bb_sda_low(sda);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_scl_high_wait(scl);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_sda_high(sda);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+}
+
+static bool bb_write_byte(const struct gpio_dt_spec *sda, const struct gpio_dt_spec *scl,
+                          uint8_t byte)
+{
+    for (int bit = 7; bit >= 0; bit--) {
+        if ((byte >> bit) & 1) {
+            bb_sda_high(sda);
+        } else {
+            bb_sda_low(sda);
+        }
+        k_busy_wait(I2C_HALF_PERIOD_US);
+        if (!bb_scl_high_wait(scl)) {
+            return false;
+        }
+        k_busy_wait(I2C_HALF_PERIOD_US);
+        bb_scl_low(scl);
+        k_busy_wait(I2C_HALF_PERIOD_US / 2);
+    }
+
+    bb_sda_high(sda);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    if (!bb_scl_high_wait(scl)) {
+        return false;
+    }
+    k_busy_wait(I2C_HALF_PERIOD_US / 2);
+    int ack = (bb_sda_read(sda) == 0);
+    k_busy_wait(I2C_HALF_PERIOD_US / 2);
+    bb_scl_low(scl);
+    k_busy_wait(I2C_HALF_PERIOD_US * 3);
+
+    return ack;
+}
+
+static uint8_t bb_read_byte(const struct gpio_dt_spec *sda, const struct gpio_dt_spec *scl,
+                            bool send_ack)
+{
+    uint8_t val = 0;
+    bb_sda_high(sda);
+
+    for (int bit = 7; bit >= 0; bit--) {
+        k_busy_wait(I2C_HALF_PERIOD_US);
+        bb_scl_high_wait(scl);
+        k_busy_wait(I2C_HALF_PERIOD_US / 2);
+        if (bb_sda_read(sda)) {
+            val |= BIT(bit);
+        }
+        k_busy_wait(I2C_HALF_PERIOD_US / 2);
+        bb_scl_low(scl);
+        k_busy_wait(I2C_HALF_PERIOD_US / 2);
+    }
+
+    if (send_ack) {
+        bb_sda_low(sda);
+    } else {
+        bb_sda_high(sda);
+    }
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_scl_high_wait(scl);
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_scl_low(scl);
+    /* Hold SDA at ACK level after 9th SCL falling edge so PIC MSSP latches ACK=0 */
+    k_busy_wait(I2C_HALF_PERIOD_US);
+    bb_sda_high(sda);
+    /* Allow PIC MSSP ISR to load next register byte into SSPBUF before next clock */
+    k_busy_wait(I2C_HALF_PERIOD_US * 3);
+
+    return val;
+}
+
+static int mtch6102_burst_read(const struct device *dev, uint8_t reg, uint8_t *buf, size_t len)
+{
+    const struct mtch6102_config *cfg = dev->config;
+    struct mtch6102_data *data = dev->data;
+    const struct gpio_dt_spec *sda = &cfg->sda_gpio;
+    const struct gpio_dt_spec *scl = data->active_scl;
+
+    bb_start(sda, scl);
+    if (!bb_write_byte(sda, scl, (cfg->i2c_addr << 1) | 0)) {
+        bb_stop(sda, scl);
+        return -EIO;
+    }
+    if (!bb_write_byte(sda, scl, reg)) {
+        bb_stop(sda, scl);
+        return -EIO;
+    }
+
+    bb_start(sda, scl);
+    if (!bb_write_byte(sda, scl, (cfg->i2c_addr << 1) | 1)) {
+        bb_stop(sda, scl);
+        return -EIO;
+    }
+    for (size_t i = 0; i < len; i++) {
+        buf[i] = bb_read_byte(sda, scl, (i + 1) < len);
+    }
+    bb_stop(sda, scl);
+    return 0;
+}
+
+static int mtch6102_write_register(const struct device *dev, uint8_t reg, uint8_t val)
+{
+    const struct mtch6102_config *cfg = dev->config;
+    struct mtch6102_data *data = dev->data;
+    const struct gpio_dt_spec *sda = &cfg->sda_gpio;
+    const struct gpio_dt_spec *scl = data->active_scl;
+
+    bb_start(sda, scl);
+    if (!bb_write_byte(sda, scl, (cfg->i2c_addr << 1) | 0)) {
+        bb_stop(sda, scl);
+        return -EIO;
+    }
+    if (!bb_write_byte(sda, scl, reg)) {
+        bb_stop(sda, scl);
+        return -EIO;
+    }
+    if (!bb_write_byte(sda, scl, val)) {
+        bb_stop(sda, scl);
+        return -EIO;
+    }
+    bb_stop(sda, scl);
+    return 0;
+}
+
+/**
+ * Decode a 4-byte touch register burst starting at TOUCHSTATE (0x10..0x13),
+ * matching the SensWear reference implementation in mtch6102.c.
+ */
+static void mtch6102_decode_position(struct mtch6102_position *pos, const uint8_t rx[4])
+{
+    pos->touch_state = rx[0];
+    pos->touched = (rx[0] & MTCH6102_TOUCHSTATE_TCH) != 0U;
+
+    if (!pos->touched) {
+        pos->x = 0U;
+        pos->y = 0U;
+        return;
+    }
+
+    pos->x = ((uint16_t)rx[1] << 4) | (uint16_t)((rx[3] >> 4) & 0x0FU);
+    pos->y = ((uint16_t)rx[2] << 4) | (uint16_t)(rx[3] & 0x0FU);
 }
 
 static void mtch6102_click_release_cb(struct k_work *work)
@@ -124,62 +418,86 @@ static void mtch6102_work_cb(struct k_work *work)
     const struct device *dev = data->dev;
     const struct mtch6102_config *cfg = dev->config;
 
-    uint8_t buf[5] = {0};
-    int rc = i2c_burst_read_dt(&cfg->i2c, MTCH6102_REG_TOUCHSTATE, buf, sizeof(buf));
-    if (rc < 0) {
-        LOG_DBG("MTCH6102 read failed: %d", rc);
+    if (!data->present) {
         return;
     }
 
-    uint8_t state = buf[0];
-    bool touch = (state & MTCH6102_TOUCHSTATE_TCH) != 0;
-    bool gesture = (state & MTCH6102_TOUCHSTATE_GES) != 0;
+    /* Read 6-byte burst from TOUCHSTATE (0x10..0x15), matching reference driver */
+    uint8_t rx[6] = {0};
+    int rc = mtch6102_burst_read(dev, mtch6102_touch_TOUCHSTATE, rx, sizeof(rx));
+    if (rc < 0) {
+        LOG_WRN("MTCH6102 I2C touch read failed (%d)", rc);
+        k_work_reschedule(&data->work, K_MSEC(MTCH6102_RECOVERY_MS));
+        return;
+    }
 
-    uint16_t raw_x = ((uint16_t)buf[1] << 4) | ((buf[3] >> 4) & 0x0F);
-    uint16_t raw_y = ((uint16_t)buf[2] << 4) | (buf[3] & 0x0F);
-    uint8_t ges_code = buf[4];
+    struct mtch6102_position pos;
+    mtch6102_decode_position(&pos, rx);
+    uint8_t gesture_state = rx[4];
+    bool gesture_present = (pos.touch_state & MTCH6102_TOUCHSTATE_GES) != 0U;
+    uint8_t frame = (pos.touch_state >> 4) & 0x0FU;
 
-    if (touch) {
+    if (pos.touched) {
+        int64_t now_ms = k_uptime_get();
         if (data->prev_touch) {
-            int16_t dx = (int16_t)raw_x - (int16_t)data->prev_x;
-            int16_t dy = (int16_t)raw_y - (int16_t)data->prev_y;
-
-            if (cfg->swap_xy) {
-                int16_t tmp = dx;
-                dx = dy;
-                dy = tmp;
-            }
-            if (cfg->invert_x) {
-                dx = -dx;
-            }
-            if (cfg->invert_y) {
-                dy = -dy;
+            if (now_ms - data->last_pos_log_ms >= 100) {
+                LOG_INF("MTCH6102 pos: x=%u y=%u%s",
+                        pos.x, pos.y, data->holding_button ? " (tap&hold)" : "");
+                data->last_pos_log_ms = now_ms;
             }
 
-            int16_t div = (cfg->sensitivity > 0) ? cfg->sensitivity : 1;
-            int16_t total_x = dx + data->rem_x;
-            int16_t total_y = dy + data->rem_y;
+            /* Only compute delta when a new acquisition frame arrives or coordinates change */
+            if (!data->has_frame || frame != data->last_frame ||
+                pos.x != data->prev_x || pos.y != data->prev_y) {
+                int16_t dx = (int16_t)pos.x - (int16_t)data->prev_x;
+                int16_t dy = (int16_t)pos.y - (int16_t)data->prev_y;
 
-            int16_t rel_x = total_x / div;
-            int16_t rel_y = total_y / div;
+                if (cfg->swap_xy) {
+                    int16_t tmp = dx;
+                    dx = dy;
+                    dy = tmp;
+                }
+                if (cfg->invert_x) {
+                    dx = -dx;
+                }
+                if (cfg->invert_y) {
+                    dy = -dy;
+                }
 
-            data->rem_x = total_x - (rel_x * div);
-            data->rem_y = total_y - (rel_y * div);
+                int16_t div = (cfg->sensitivity > 0) ? cfg->sensitivity : 1;
+                int16_t total_x = dx + data->rem_x;
+                int16_t total_y = dy + data->rem_y;
 
-            if (rel_x != 0 || rel_y != 0) {
-                input_report_rel(dev, INPUT_REL_X, rel_x, false, K_NO_WAIT);
-                input_report_rel(dev, INPUT_REL_Y, rel_y, true, K_NO_WAIT);
+                int16_t rel_x = total_x / div;
+                int16_t rel_y = total_y / div;
+
+                data->rem_x = total_x - (rel_x * div);
+                data->rem_y = total_y - (rel_y * div);
+
+                if (rel_x != 0 || rel_y != 0) {
+                    input_report_rel(dev, INPUT_REL_X, rel_x, false, K_NO_WAIT);
+                    input_report_rel(dev, INPUT_REL_Y, rel_y, true, K_NO_WAIT);
+                }
             }
         } else {
+            LOG_INF("MTCH6102 touch detected: x=%u y=%u state=0x%02x",
+                    pos.x, pos.y, pos.touch_state);
+            data->last_pos_log_ms = now_ms;
             data->rem_x = 0;
             data->rem_y = 0;
         }
 
-        data->prev_x = raw_x;
-        data->prev_y = raw_y;
+        data->prev_x = pos.x;
+        data->prev_y = pos.y;
         data->prev_touch = true;
+        data->last_frame = frame;
+        data->has_frame = true;
     } else {
+        if (data->prev_touch) {
+            LOG_INF("MTCH6102 touch released (state=0x%02x)", pos.touch_state);
+        }
         data->prev_touch = false;
+        data->has_frame = false;
         data->rem_x = 0;
         data->rem_y = 0;
 
@@ -189,14 +507,15 @@ static void mtch6102_work_cb(struct k_work *work)
         }
     }
 
-    if (cfg->tap_to_click && gesture) {
-        switch (ges_code) {
-        case MTCH6102_GES_SINGLE_CLICK:
-        case MTCH6102_GES_DOUBLE_CLICK:
+    if (cfg->tap_to_click && gesture_present && gesture_state != mtch6102_gesture_None) {
+        switch (gesture_state) {
+        case mtch6102_gesture_SingleClick:
+            LOG_INF("MTCH6102 tap (0x%02x)", gesture_state);
             input_report_key(dev, INPUT_BTN_0, 1, true, K_NO_WAIT);
             k_work_reschedule(&data->click_release_work, K_MSEC(MTCH6102_CLICK_RELEASE_MS));
             break;
-        case MTCH6102_GES_CLICK_AND_HOLD:
+        case mtch6102_gesture_ClickAndHold:
+            LOG_INF("MTCH6102 tap & hold (0x%02x)", gesture_state);
             if (!data->holding_button) {
                 data->holding_button = true;
                 input_report_key(dev, INPUT_BTN_0, 1, true, K_NO_WAIT);
@@ -207,9 +526,12 @@ static void mtch6102_work_cb(struct k_work *work)
         }
     }
 
-    /* If INT pin is still asserted (active low), schedule another read */
-    if (gpio_pin_get_dt(&cfg->int_gpio) > 0) {
-        k_work_reschedule(&data->work, K_MSEC(MTCH6102_POLL_FALLBACK_MS));
+    /* Fast poll while touched or INT is asserted; 100 ms recovery poll otherwise */
+    bool int_active = (gpio_pin_get_raw(cfg->int_gpio.port, cfg->int_gpio.pin) == 0);
+    if (pos.touched || int_active) {
+        k_work_reschedule(&data->work, K_MSEC(MTCH6102_ACTIVE_POLL_MS));
+    } else {
+        k_work_reschedule(&data->work, K_MSEC(MTCH6102_RECOVERY_MS));
     }
 }
 
@@ -223,138 +545,261 @@ static void mtch6102_gpio_isr(const struct device *port, struct gpio_callback *c
     k_work_reschedule(&data->work, K_NO_WAIT);
 }
 
+/**
+ * Populate default configuration register block (0x20..0x43) and apply it
+ * using the exact sequence from the reference mtch6102_apply_config():
+ *   1. Write 0x20..0x42 (skipping 0x43 I2CAddr)
+ *   2. Write MODE (0x05) = 0x03 and MODECON (0x06) = 0x00
+ *   3. Write CMD (0x04) = BIT(5) (CFG) last to latch and baseline
+ *   4. Poll CMD (0x04) every 5 ms up to 250 ms until BIT(5) clears
+ *   5. Write MODE (0x05) = 0x03 to start active acquisition
+ */
 static int mtch6102_configure_chip(const struct device *dev)
 {
     const struct mtch6102_config *cfg = dev->config;
-    int rc;
+    uint8_t configuration[MTCH6102_CONFIGURATION_REGISTER_COUNT] = {0};
+    int ret;
 
-    /* 1. Enter Standby mode before modifying channel parameters */
-    rc = i2c_reg_write_byte_dt(&cfg->i2c, MTCH6102_REG_MODE, MTCH6102_MODE_STANDBY);
-    if (rc < 0) {
-        return rc;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_NumberOfXChannels)] = cfg->rx_channels;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_NumberOfYChannels)] = cfg->tx_channels;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_ScanCount)] = 0x06U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_TouchThreshX)] = 0x28U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_TouchThreshY)] = 0x20U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_ActivePeriodL)] = 0x85U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_ActivePeriodH)] = 0x02U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_IdlePeriodL)] = 0x4CU;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_IdlePeriodH)] = 0x06U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_IdleTimeout)] = 0x10U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_Hysteresis)] = 0x04U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_DebounceUp)] = 0x01U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_DebounceDown)] = 0x01U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_BaseIntervalL)] = 0x0AU;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_BaseIntervalH)] = 0x00U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_BasePosFilter)] = 0x14U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_BaseNegFilter)] = 0x14U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_FilterType)] = 0x02U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_FilterStrength)] = 0x01U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_BaseFilterType)] = 0x01U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_BaseFilterStrength)] = 0x05U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_LargeActivationThreshL)] = 0x00U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_LargeActivationThreshH)] = 0x00U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_HorizontalSwipeDistance)] = 0x40U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_VerticalSwipeDistance)] = 0x40U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_SwipeHoldBoundary)] = 0x19U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_TapDistance)] = 0x19U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_DistanceBetweenTaps)] = 0x40U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_TapHoldTimeL)] = 0x32U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_TapHoldTimeH)] = 0x00U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_GestureClickTime)] = 0x0CU;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_SwipeHoldThresh)] = 0x20U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_MinSwipeVelocity)] = 0x04U;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_HorizontalGestureAngle)] = 0x2DU;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_VerticalGestureAngle)] = 0x2DU;
+    configuration[MTCH6102_CONFIGURATION_INDEX(mtch6102_config_I2CAddr)] = cfg->i2c_addr;
+
+    for (uint8_t idx = 0U; idx < MTCH6102_CONFIGURATION_REGISTER_COUNT; ++idx) {
+        uint8_t reg = (uint8_t)(mtch6102_config_NumberOfXChannels + idx);
+        if (reg == (uint8_t)mtch6102_config_I2CAddr) {
+            continue;
+        }
+        ret = mtch6102_write_register(dev, reg, configuration[idx]);
+        if (ret != 0) {
+            LOG_ERR("MTCH6102 configuration register 0x%02x write failed (%d)", reg, ret);
+            return ret;
+        }
     }
 
-    /* 2. Configure X (RX0..RX3) and Y (RX4..RX12) channel counts */
-    rc = i2c_reg_write_byte_dt(&cfg->i2c, MTCH6102_REG_NUM_X_CHANNELS, cfg->rx_channels);
-    if (rc < 0) {
-        return rc;
-    }
-
-    rc = i2c_reg_write_byte_dt(&cfg->i2c, MTCH6102_REG_NUM_Y_CHANNELS, cfg->tx_channels);
-    if (rc < 0) {
-        return rc;
-    }
-
-    /* 3. Execute CFG command (bit 5) to validate and apply new channel setup */
-    rc = i2c_reg_write_byte_dt(&cfg->i2c, MTCH6102_REG_CMD, MTCH6102_CMD_CFG);
-    if (rc < 0) {
-        return rc;
-    }
-    mtch6102_wait_cmd_clear(&cfg->i2c, MTCH6102_CMD_CFG);
-
-    /* 4. Force baseline calibration (bit 0) */
-    rc = i2c_reg_write_byte_dt(&cfg->i2c, MTCH6102_REG_CMD, MTCH6102_CMD_BS);
-    if (rc < 0) {
-        return rc;
-    }
-    mtch6102_wait_cmd_clear(&cfg->i2c, MTCH6102_CMD_BS);
-
-    /* 5. Enter Full mode (Touch + Gesture) or Touch-Only mode */
     uint8_t mode = cfg->tap_to_click ? MTCH6102_MODE_FULL : MTCH6102_MODE_TOUCH_ONLY;
-    rc = i2c_reg_write_byte_dt(&cfg->i2c, MTCH6102_REG_MODE, mode);
-    if (rc < 0) {
-        return rc;
+    ret = mtch6102_write_register(dev, mtch6102_core_MODE, mode);
+    if (ret != 0) {
+        LOG_ERR("MTCH6102 MODE write failed (%d)", ret);
+        return ret;
     }
 
-    /* 6. Perform an initial burst read to clear any pending interrupt */
-    uint8_t dummy[5];
-    (void)i2c_burst_read_dt(&cfg->i2c, MTCH6102_REG_TOUCHSTATE, dummy, sizeof(dummy));
+    ret = mtch6102_write_register(dev, mtch6102_core_MODECON, 0x00U);
+    if (ret != 0) {
+        LOG_ERR("MTCH6102 MODECON write failed (%d)", ret);
+        return ret;
+    }
+
+    /* Latch configuration and baseline sensor by setting CMD.CFG (BIT(5)) last */
+    ret = mtch6102_write_register(dev, mtch6102_core_CMD, MTCH6102_CMD_CFG);
+    if (ret != 0) {
+        LOG_ERR("MTCH6102 CMD write failed (%d)", ret);
+        return ret;
+    }
+
+    /* Poll CMD every 5 ms up to 250 ms for CFG (BIT(5)) to self-clear */
+    int64_t deadline = k_uptime_get() + 250;
+    uint8_t pending = 0;
+    bool cfg_cleared = false;
+    do {
+        ret = mtch6102_burst_read(dev, mtch6102_core_CMD, &pending, 1);
+        if (ret != 0) {
+            LOG_ERR("MTCH6102 configuration completion read failed (%d)", ret);
+            return ret;
+        }
+        if ((pending & MTCH6102_CMD_CFG) == 0U) {
+            cfg_cleared = true;
+            break;
+        }
+        k_msleep(5);
+    } while (k_uptime_get() < deadline);
+
+    if (!cfg_cleared) {
+        LOG_ERR("MTCH6102 configuration completion timed out (CMD=0x%02x)", pending);
+        return -ETIMEDOUT;
+    }
+
+    /* Re-assert active MODE as in mtch6102_start_locked() */
+    ret = mtch6102_write_register(dev, mtch6102_core_MODE, mode);
+    if (ret != 0) {
+        return ret;
+    }
 
     return 0;
+}
+
+/**
+ * Probe for MTCH6102 firmware ID (0x00..0x03) and check against the expected
+ * family/application IDs (0x02, minor, 0x00, 0x12) from mtch6102_probe().
+ */
+static bool mtch6102_try_bus(const struct device *dev, const struct gpio_dt_spec *scl,
+                             uint8_t core[4])
+{
+    const struct mtch6102_config *cfg = dev->config;
+    struct mtch6102_data *data = dev->data;
+
+    data->active_scl = scl;
+    bb_bus_recover(&cfg->sda_gpio, scl);
+
+    if (mtch6102_burst_read(dev, mtch6102_core_FWMajor, core, 4) != 0) {
+        return false;
+    }
+
+    if (core[0] == 0x02U && core[2] == 0x00U && core[3] == 0x12U) {
+        return true;
+    }
+
+    LOG_WRN("MTCH6102 unexpected ID bytes on pin %d: %02x %02x %02x %02x",
+            scl->pin, core[0], core[1], core[2], core[3]);
+    return (core[0] != 0x00U && core[0] != 0xFFU);
+}
+
+static void mtch6102_probe_cb(struct k_work *work)
+{
+    struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+    struct mtch6102_data *data = CONTAINER_OF(dwork, struct mtch6102_data, probe_work);
+    const struct device *dev = data->dev;
+    const struct mtch6102_config *cfg = dev->config;
+
+    if (data->present) {
+        return;
+    }
+
+    /* Ensure VPERIPH (+3V0) rail is enabled before probing */
+#if DT_NODE_EXISTS(DT_NODELABEL(vperiph_pwr))
+    const struct device *ext_power = DEVICE_DT_GET(DT_NODELABEL(vperiph_pwr));
+    if (device_is_ready(ext_power) && ext_power_get(ext_power) <= 0) {
+        LOG_INF("MTCH6102: Enabling VPERIPH power rail");
+        ext_power_enable(ext_power);
+        k_msleep(50);
+    }
+#endif
+
+    data->probe_count++;
+    uint8_t core[4] = {0};
+    const char *bus_label = "MOD2_SPI_CS (J3-6)";
+    bool found = mtch6102_try_bus(dev, &cfg->scl_gpio, core);
+
+    if (!found && cfg->alt_scl_gpio.port != NULL) {
+        bus_label = "I2C_SCL (J3-7)";
+        found = mtch6102_try_bus(dev, &cfg->alt_scl_gpio, core);
+    }
+
+    if (!found) {
+        data->active_scl = &cfg->scl_gpio;
+        int sda_lvl = bb_sda_read(&cfg->sda_gpio);
+        int scl_lvl = bb_scl_read(&cfg->scl_gpio);
+        int alt_scl_lvl = cfg->alt_scl_gpio.port ? bb_scl_read(&cfg->alt_scl_gpio) : -1;
+        int int_raw = gpio_pin_get_raw(cfg->int_gpio.port, cfg->int_gpio.pin);
+
+        LOG_WRN("MTCH6102 probe #%u: no ACK at 0x%02x (SDA=%d SCL_J3_6=%d SCL_J3_7=%d INT_RAW=%d)",
+                data->probe_count, cfg->i2c_addr, sda_lvl, scl_lvl, alt_scl_lvl, int_raw);
+
+        k_work_reschedule(&data->probe_work, K_MSEC(MTCH6102_PROBE_INTERVAL_MS));
+        return;
+    }
+
+    LOG_INF("MTCH6102 detected on %s! ID=%02x %02x %02x %02x, configuring %ux%u matrix",
+            bus_label, core[0], core[1], core[2], core[3],
+            cfg->rx_channels, cfg->tx_channels);
+
+    int rc = mtch6102_configure_chip(dev);
+    if (rc < 0) {
+        LOG_ERR("MTCH6102 configuration failed (%d), will retry", rc);
+        k_work_reschedule(&data->probe_work, K_MSEC(MTCH6102_PROBE_INTERVAL_MS));
+        return;
+    }
+
+    data->present = true;
+
+    if (!data->irq_configured) {
+        gpio_init_callback(&data->int_gpio_cb, mtch6102_gpio_isr, BIT(cfg->int_gpio.pin));
+        if (gpio_add_callback(cfg->int_gpio.port, &data->int_gpio_cb) == 0 &&
+            gpio_pin_interrupt_configure_dt(&cfg->int_gpio, GPIO_INT_EDGE_FALLING) == 0) {
+            data->irq_configured = true;
+        }
+    }
+
+    LOG_INF("MTCH6102 trackpad ready (INT_RAW=%d)",
+            gpio_pin_get_raw(cfg->int_gpio.port, cfg->int_gpio.pin));
+
+    /* Start acquisition / 100ms recovery loop */
+    k_work_reschedule(&data->work, K_MSEC(10));
 }
 
 static int mtch6102_init(const struct device *dev)
 {
     const struct mtch6102_config *cfg = dev->config;
     struct mtch6102_data *data = dev->data;
-    int rc;
 
     data->dev = dev;
+    data->active_scl = &cfg->scl_gpio;
     k_work_init_delayable(&data->work, mtch6102_work_cb);
     k_work_init_delayable(&data->click_release_work, mtch6102_click_release_cb);
+    k_work_init_delayable(&data->probe_work, mtch6102_probe_cb);
 
-    if (!i2c_is_ready_dt(&cfg->i2c)) {
-        LOG_ERR("I2C bus not ready for MTCH6102");
+    if (!gpio_is_ready_dt(&cfg->sda_gpio) ||
+        !gpio_is_ready_dt(&cfg->scl_gpio) ||
+        !gpio_is_ready_dt(&cfg->int_gpio)) {
+        LOG_ERR("MTCH6102 GPIOs not ready");
         return -ENODEV;
     }
 
-    if (!gpio_is_ready_dt(&cfg->int_gpio)) {
-        LOG_ERR("INT GPIO not ready for MTCH6102");
-        return -ENODEV;
+    gpio_pin_configure(cfg->sda_gpio.port, cfg->sda_gpio.pin,
+                       GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
+    gpio_pin_configure(cfg->scl_gpio.port, cfg->scl_gpio.pin,
+                       GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
+    if (cfg->alt_scl_gpio.port != NULL && gpio_is_ready_dt(&cfg->alt_scl_gpio)) {
+        gpio_pin_configure(cfg->alt_scl_gpio.port, cfg->alt_scl_gpio.pin,
+                           GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
     }
+    gpio_pin_configure(cfg->int_gpio.port, cfg->int_gpio.pin, GPIO_INPUT | GPIO_PULL_UP);
 
-    /* Configure INT pin as input (with pull-up per DT flags) */
-    rc = gpio_pin_configure_dt(&cfg->int_gpio, GPIO_INPUT);
-    if (rc < 0) {
-        LOG_ERR("Failed to configure MTCH6102 INT pin: %d", rc);
-        return rc;
-    }
-
-    /* Probe MTCH6102 over I2C (retry up to 5 times while VPERIPH rail settles) */
-    uint8_t fw_major = 0;
-    bool detected = false;
-    for (int attempt = 0; attempt < 5; attempt++) {
-        rc = i2c_reg_read_byte_dt(&cfg->i2c, MTCH6102_REG_FWMAJOR, &fw_major);
-        if (rc == 0) {
-            detected = true;
-            break;
-        }
-        k_msleep(10);
-    }
-
-    if (!detected) {
-        LOG_WRN("MTCH6102 trackpad not detected in Slot 2 (I2C 0x%02x)", cfg->i2c.addr);
-        data->present = false;
-        return 0;
-    }
-
-    data->present = true;
-    LOG_INF("MTCH6102 detected (FW major 0x%02x), configuring %dx%d matrix",
-            fw_major, cfg->rx_channels, cfg->tx_channels);
-
-    rc = mtch6102_configure_chip(dev);
-    if (rc < 0) {
-        LOG_ERR("Failed to configure MTCH6102: %d", rc);
-        return 0;
-    }
-
-    gpio_init_callback(&data->int_gpio_cb, mtch6102_gpio_isr, BIT(cfg->int_gpio.pin));
-    rc = gpio_add_callback(cfg->int_gpio.port, &data->int_gpio_cb);
-    if (rc < 0) {
-        LOG_ERR("Failed to add MTCH6102 GPIO callback: %d", rc);
-        return rc;
-    }
-
-    rc = gpio_pin_interrupt_configure_dt(&cfg->int_gpio, GPIO_INT_EDGE_TO_ACTIVE);
-    if (rc < 0) {
-        LOG_ERR("Failed to enable MTCH6102 GPIO interrupt: %d", rc);
-        return rc;
-    }
-
-    /* If INT is already active low after init, schedule an immediate read */
-    if (gpio_pin_get_dt(&cfg->int_gpio) > 0) {
-        k_work_reschedule(&data->work, K_MSEC(5));
-    }
-
+    /* Schedule initial probe after VPERIPH and MTCH6102 finish power-on reset */
+    k_work_reschedule(&data->probe_work, K_MSEC(250));
     return 0;
 }
 
-/* Initialize at POST_KERNEL priority 90 (after vperiph_pwr ext-power at 81) */
 #define MTCH6102_INIT_PRIORITY 90
 
 #define MTCH6102_DEFINE(inst)                                                                      \
     static const struct mtch6102_config mtch6102_config_##inst = {                                 \
-        .i2c = I2C_DT_SPEC_INST_GET(inst),                                                         \
+        .i2c_addr = DT_INST_PROP_OR(inst, i2c_addr, 0x25),                                         \
+        .sda_gpio = GPIO_DT_SPEC_INST_GET(inst, sda_gpios),                                        \
+        .scl_gpio = GPIO_DT_SPEC_INST_GET(inst, scl_gpios),                                        \
+        .alt_scl_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, alt_scl_gpios, {0}),                        \
         .int_gpio = GPIO_DT_SPEC_INST_GET(inst, int_gpios),                                        \
         .rx_channels = DT_INST_PROP_OR(inst, rx_channels, 4),                                      \
         .tx_channels = DT_INST_PROP_OR(inst, tx_channels, 9),                                      \

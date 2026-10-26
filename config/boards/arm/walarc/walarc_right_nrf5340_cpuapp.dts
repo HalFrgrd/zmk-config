@@ -48,33 +48,14 @@
 };
 
 &walarc_trackpad {
-    int-gpios = <&gpio0 30 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>; /* MOD2_GPIO1 (J3 Pin 9 / U4 Pin 43) */
+    sda-gpios = <&gpio1 13 (GPIO_OPEN_DRAIN | GPIO_PULL_UP)>;    /* J3 Pin 8 (I2C_SDA) */
+    scl-gpios = <&gpio0 12 (GPIO_OPEN_DRAIN | GPIO_PULL_UP)>;    /* J3 Pin 6 (MOD2_SPI_CS) */
+    alt-scl-gpios = <&gpio0 2 (GPIO_OPEN_DRAIN | GPIO_PULL_UP)>; /* J3 Pin 7 (I2C_SCL) */
+    int-gpios = <&gpio0 30 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;    /* J3 Pin 9 (MOD2_GPIO1 / U4 Pin 43) */
 };
 #endif
 
 &pinctrl {
-    /*
-     * Slot 2 (J3) Trackpad Module I2C:
-     *   - SDA: J3 Pin 8 (I2C_SDA)     -> P1.13
-     *   - SCL: J3 Pin 6 (MOD2_SPI_CS) -> P0.12 (routed to H2 Pin 6 on walarc_module_trackpad)
-     */
-    i2c1_default: i2c1_default {
-        group1 {
-            psels = <NRF_PSEL(TWIM_SDA, 1, 13)>,
-                    <NRF_PSEL(TWIM_SCL, 0, 12)>;
-            bias-pull-up;
-        };
-    };
-
-    i2c1_sleep: i2c1_sleep {
-        group1 {
-            psels = <NRF_PSEL(TWIM_SDA, 1, 13)>,
-                    <NRF_PSEL(TWIM_SCL, 0, 12)>;
-            bias-pull-up;
-            low-power-enable;
-        };
-    };
-
     spi2_default: spi2_default {
         group1 {
             psels = <NRF_PSEL(SPIM_SCK, 1, 0)>,
@@ -91,11 +72,6 @@
             low-power-enable;
         };
     };
-};
-
-&i2c1 {
-    pinctrl-0 = <&i2c1_default>;
-    pinctrl-1 = <&i2c1_sleep>;
 };
 
 &walarc_mod1_spi {
