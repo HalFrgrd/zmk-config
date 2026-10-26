@@ -26,6 +26,17 @@
 
 lv_obj_t *zmk_display_status_screen(void);
 
+__attribute__((weak)) void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
+                                                           uint16_t *max_x, uint16_t *max_y) {
+    *touched = false;
+    *x = 0;
+    *y = 0;
+    *max_x = 192;
+    *max_y = 512;
+}
+
+#define TOUCH_CIRCLE_R 5
+
 /* Physical LS011B7DH03 panel dimensions (landscape scanlines) */
 #define PANEL_W 160
 #define PANEL_H 68
@@ -61,6 +72,9 @@ static lv_obj_t *screen_canvas;
 struct walarc_ui_state {
     uint8_t battery_pct;
     bool usb_powered;
+    bool touch_active;
+    uint8_t touch_cx;
+    uint8_t touch_cy;
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     enum zmk_transport transport;
     int ble_profile_idx;
@@ -272,20 +286,48 @@ static void draw_layer_section(const struct walarc_ui_state *st) {
 #endif
 }
 
+static void draw_touch_circle(int cx, int cy) {
+    uint8_t *buf = lv_canvas_get_draw_buf(portrait_canvas)->data;
+    const uint32_t stride = lv_draw_buf_width_to_stride(PORTRAIT_W, CANVAS_COLOR_FORMAT);
+    const uint8_t fg_byte = buf[0] ^ 0xFFU;
+
+    /* Crisp 11x11 circle (outer radius 5, 2px ring outline: 8 < r^2 <= 27) */
+    for (int dy = -TOUCH_CIRCLE_R; dy <= TOUCH_CIRCLE_R; dy++) {
+        int py = cy + dy;
+        if (py < 0 || py >= PORTRAIT_H) {
+            continue;
+        }
+        for (int dx = -TOUCH_CIRCLE_R; dx <= TOUCH_CIRCLE_R; dx++) {
+            int px = cx + dx;
+            if (px < 0 || px >= PORTRAIT_W) {
+                continue;
+            }
+            int d2 = dx * dx + dy * dy;
+            if (d2 > 8 && d2 <= 27) {
+                buf[py * stride + px] = fg_byte;
+            }
+        }
+    }
+}
+
 static void render_portrait_screen(const struct walarc_ui_state *st) {
     /* Fill entire portrait canvas with background */
     lv_canvas_fill_bg(portrait_canvas, COLOR_BG, LV_OPA_COVER);
 
-    /* Section 1: Battery */
-    draw_battery_section(st);
-    draw_hline(53, 4, PORTRAIT_W - 5, 1);
+    if (st->touch_active) {
+        draw_touch_circle(st->touch_cx, st->touch_cy);
+    } else {
+        /* Section 1: Battery */
+        draw_battery_section(st);
+        draw_hline(53, 4, PORTRAIT_W - 5, 1);
 
-    /* Section 2: Connection / Output status */
-    draw_connection_section(st);
-    draw_hline(107, 4, PORTRAIT_W - 5, 1);
+        /* Section 2: Connection / Output status */
+        draw_connection_section(st);
+        draw_hline(107, 4, PORTRAIT_W - 5, 1);
 
-    /* Section 3: Keymap Layer */
-    draw_layer_section(st);
+        /* Section 3: Keymap Layer */
+        draw_layer_section(st);
+    }
 
     /* Rotate portrait canvas into 160x68 screen canvas */
     flush_portrait_to_screen();
@@ -293,6 +335,35 @@ static void render_portrait_screen(const struct walarc_ui_state *st) {
 
 static void collect_ui_state(struct walarc_ui_state *st) {
     memset(st, 0, sizeof(*st));
+
+    bool touched = false;
+    uint16_t tx = 0;
+    uint16_t ty = 0;
+    uint16_t max_x = 192;
+    uint16_t max_y = 512;
+    walarc_trackpad_get_touch_state(&touched, &tx, &ty, &max_x, &max_y);
+
+    if (touched) {
+        if (max_x == 0) {
+            max_x = 192;
+        }
+        if (max_y == 0) {
+            max_y = 512;
+        }
+        if (tx > max_x) {
+            tx = max_x;
+        }
+        if (ty > max_y) {
+            ty = max_y;
+        }
+        const int span_x = (PORTRAIT_W - 1) - (2 * TOUCH_CIRCLE_R);
+        const int span_y = (PORTRAIT_H - 1) - (2 * TOUCH_CIRCLE_R);
+
+        st->touch_active = true;
+        st->touch_cx = (uint8_t)(TOUCH_CIRCLE_R + ((uint32_t)tx * span_x) / max_x);
+        st->touch_cy = (uint8_t)(TOUCH_CIRCLE_R + ((uint32_t)ty * span_y) / max_y);
+    }
+
     st->battery_pct = zmk_battery_state_of_charge();
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
     st->usb_powered = zmk_usb_is_powered();
@@ -357,8 +428,8 @@ lv_obj_t *zmk_display_status_screen(void) {
     /* Initial render */
     status_timer_cb(NULL);
 
-    /* Poll state changes on the LVGL display thread every 150 ms */
-    lv_timer_create(status_timer_cb, 150, NULL);
+    /* Poll state changes on the LVGL display thread every 30 ms (~33 Hz) */
+    lv_timer_create(status_timer_cb, 30, NULL);
 
     return screen;
 }

@@ -411,6 +411,22 @@ static void mtch6102_click_release_cb(struct k_work *work)
     input_report_key(data->dev, INPUT_BTN_0, 0, true, K_NO_WAIT);
 }
 
+static volatile bool g_trackpad_touched;
+static volatile uint16_t g_trackpad_x;
+static volatile uint16_t g_trackpad_y;
+static volatile uint16_t g_trackpad_max_x = 192U;
+static volatile uint16_t g_trackpad_max_y = 512U;
+
+void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
+                                     uint16_t *max_x, uint16_t *max_y)
+{
+    *touched = g_trackpad_touched;
+    *x = g_trackpad_x;
+    *y = g_trackpad_y;
+    *max_x = g_trackpad_max_x;
+    *max_y = g_trackpad_max_y;
+}
+
 static void mtch6102_work_cb(struct k_work *work)
 {
     struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -492,7 +508,34 @@ static void mtch6102_work_cb(struct k_work *work)
         data->prev_touch = true;
         data->last_frame = frame;
         data->has_frame = true;
+
+        uint16_t max_x = (cfg->rx_channels > 1U) ? ((uint16_t)(cfg->rx_channels - 1U) * 64U) : 192U;
+        uint16_t max_y = (cfg->tx_channels > 1U) ? ((uint16_t)(cfg->tx_channels - 1U) * 64U) : 512U;
+        uint16_t ui_x = (pos.x > max_x) ? max_x : pos.x;
+        uint16_t ui_y = (pos.y > max_y) ? max_y : pos.y;
+
+        if (cfg->swap_xy) {
+            uint16_t tmp = ui_x;
+            ui_x = ui_y;
+            ui_y = tmp;
+            tmp = max_x;
+            max_x = max_y;
+            max_y = tmp;
+        }
+        if (cfg->invert_x) {
+            ui_x = max_x - ui_x;
+        }
+        if (cfg->invert_y) {
+            ui_y = max_y - ui_y;
+        }
+
+        g_trackpad_max_x = max_x;
+        g_trackpad_max_y = max_y;
+        g_trackpad_x = ui_x;
+        g_trackpad_y = ui_y;
+        g_trackpad_touched = true;
     } else {
+        g_trackpad_touched = false;
         if (data->prev_touch) {
             LOG_INF("MTCH6102 touch released (state=0x%02x)", pos.touch_state);
         }
