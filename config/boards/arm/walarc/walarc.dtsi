@@ -85,7 +85,6 @@
         rx-channels = <4>;
         tx-channels = <9>;
         sensitivity = <2>;
-        invert-x;
         tap-to-click;
     };
 
