@@ -150,6 +150,7 @@ struct mtch6102_config {
     uint8_t tx_channels;
     int16_t sensitivity;
     bool tap_to_click;
+    bool scroll_only;
     bool swap_xy;
     bool invert_x;
     bool invert_y;
@@ -490,7 +491,11 @@ static void mtch6102_work_cb(struct k_work *work)
                 data->rem_x = total_x - (rel_x * div);
                 data->rem_y = total_y - (rel_y * div);
 
-                if (rel_x != 0 || rel_y != 0) {
+                if (cfg->scroll_only) {
+                    if (rel_y != 0) {
+                        input_report_rel(dev, INPUT_REL_WHEEL, -rel_y, true, K_NO_WAIT);
+                    }
+                } else if (rel_x != 0 || rel_y != 0) {
                     input_report_rel(dev, INPUT_REL_X, rel_x, false, K_NO_WAIT);
                     input_report_rel(dev, INPUT_REL_Y, rel_y, true, K_NO_WAIT);
                 }
@@ -550,10 +555,11 @@ static void mtch6102_work_cb(struct k_work *work)
         }
     }
 
-    if (cfg->tap_to_click && gesture_present && gesture_state != mtch6102_gesture_None) {
+    if (cfg->tap_to_click && !cfg->scroll_only && gesture_present &&
+        gesture_state != mtch6102_gesture_None) {
         switch (gesture_state) {
-        case mtch6102_gesture_SingleClick:
-            LOG_INF("MTCH6102 tap (0x%02x)", gesture_state);
+        case mtch6102_gesture_DoubleClick:
+            LOG_INF("MTCH6102 double tap (0x%02x)", gesture_state);
             input_report_key(dev, INPUT_BTN_0, 1, true, K_NO_WAIT);
             k_work_reschedule(&data->click_release_work, K_MSEC(MTCH6102_CLICK_RELEASE_MS));
             break;
@@ -848,6 +854,7 @@ static int mtch6102_init(const struct device *dev)
         .tx_channels = DT_INST_PROP_OR(inst, tx_channels, 9),                                      \
         .sensitivity = DT_INST_PROP_OR(inst, sensitivity, 2),                                      \
         .tap_to_click = DT_INST_PROP(inst, tap_to_click),                                          \
+        .scroll_only = DT_INST_PROP(inst, scroll_only),                                            \
         .swap_xy = DT_INST_PROP(inst, swap_xy),                                                    \
         .invert_x = DT_INST_PROP(inst, invert_x),                                                  \
         .invert_y = DT_INST_PROP(inst, invert_y),                                                  \

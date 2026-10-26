@@ -51,6 +51,10 @@ properties:
     type: boolean
     description: Enable MTCH6102 built-in tap/click gesture reporting as Mouse Button 1
 
+  scroll-only:
+    type: boolean
+    description: Report vertical movement as vertical scroll wheel (INPUT_REL_WHEEL) only
+
   swap-xy:
     type: boolean
     description: Swap X and Y axes
