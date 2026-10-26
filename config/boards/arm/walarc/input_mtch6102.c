@@ -864,3 +864,73 @@ static int mtch6102_init(const struct device *dev)
                           &mtch6102_config_##inst, POST_KERNEL, MTCH6102_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(MTCH6102_DEFINE)
+
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT walarc_input_processor_volume
+
+#include <drivers/input_processor.h>
+#include <dt-bindings/zmk/keys.h>
+#include <zmk/events/keycode_state_changed.h>
+
+static int volume_slider_handle_event(const struct device *dev, struct input_event *event,
+                                      uint32_t param1, uint32_t param2,
+                                      struct zmk_input_processor_state *state)
+{
+    ARG_UNUSED(dev);
+    ARG_UNUSED(param2);
+
+    if (event->type == INPUT_EV_REL && event->code == INPUT_REL_Y) {
+        int16_t div = (param1 > 0U) ? (int16_t)param1 : 24;
+        int16_t total = (int16_t)event->value;
+
+        if (state && state->remainder) {
+            total += *state->remainder;
+        }
+
+        int16_t steps = total / div;
+
+        if (state && state->remainder) {
+            *state->remainder = total - (steps * div);
+        }
+
+        if (steps < 0) {
+            int16_t count = (-steps > 3) ? 3 : -steps;
+            for (int16_t i = 0; i < count; i++) {
+                int64_t ts = k_uptime_get();
+                raise_zmk_keycode_state_changed_from_encoded(C_VOL_UP, true, ts);
+                raise_zmk_keycode_state_changed_from_encoded(C_VOL_UP, false, ts);
+            }
+        } else if (steps > 0) {
+            int16_t count = (steps > 3) ? 3 : steps;
+            for (int16_t i = 0; i < count; i++) {
+                int64_t ts = k_uptime_get();
+                raise_zmk_keycode_state_changed_from_encoded(C_VOL_DN, true, ts);
+                raise_zmk_keycode_state_changed_from_encoded(C_VOL_DN, false, ts);
+            }
+        }
+    }
+
+    /*
+     * ZMK's filter_with_input_config() in input_listener.c returns 0 (CONTINUE)
+     * instead of ZMK_INPUT_PROC_STOP when override->process_next is false.
+     * Neutralize the event in-place so no mouse movement or clicks are emitted.
+     */
+    event->value = 0;
+    event->type = 0;
+    event->code = 0;
+    event->sync = false;
+
+    return ZMK_INPUT_PROC_STOP;
+}
+
+static const struct zmk_input_processor_driver_api volume_slider_driver_api = {
+    .handle_event = volume_slider_handle_event,
+};
+
+#define VOLUME_SLIDER_INST(n)                                                                      \
+    DEVICE_DT_INST_DEFINE(n, NULL, NULL, NULL, NULL, POST_KERNEL,                                  \
+                          CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &volume_slider_driver_api);
+
+DT_INST_FOREACH_STATUS_OKAY(VOLUME_SLIDER_INST)
+#endif

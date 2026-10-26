@@ -1,0 +1,8 @@
+# Copyright (c) 2026 The ZMK Contributors
+# SPDX-License-Identifier: MIT
+
+description: Input Processor converting vertical trackpad motion into C_VOL_UP / C_VOL_DN consumer key taps
+
+compatible: "walarc,input-processor-volume"
+
+include: ip_one_param.yaml
