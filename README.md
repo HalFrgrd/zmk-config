@@ -82,17 +82,17 @@ The reliable, proven sequence uses the dedicated `nRF5340_xxAA_APPONLY` target i
 
 #### Step 1: Program the Network Core (`hci_ipc`)
 ```bash
-sudo probe-rs download --chip nRF5340_xxAA --speed 500 --binary-format hex --verify result-cpunet/hci_ipc.hex --allow-erase-all
+probe-rs download --chip nRF5340_xxAA --speed 500 --binary-format hex --verify result-cpunet/hci_ipc.hex --allow-erase-all
 ```
 *This mass-erases the chip, clears locks, and programs the Zephyr BLE radio controller on Core 1.*
 
 #### Step 2: Program the Application Core (`APPONLY`: MCUboot + ZMK)
 ```bash
 # Left Half:
-sudo probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_left_app.hex --allow-erase-all
+probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_left_app.hex --allow-erase-all
 
 # Right Half:
-sudo probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_right_app.hex --allow-erase-all
+probe-rs download --chip nRF5340_xxAA_APPONLY --speed 500 --binary-format hex --verify walarc_right_app.hex --allow-erase-all
 ```
 *Because the target is `nRF5340_xxAA_APPONLY`, `--allow-erase-all` only erases Core 0 and leaves the Network Core completely intact.*
 
@@ -111,6 +111,6 @@ Once MCUboot is installed, future ZMK updates can be flashed over USB without an
 
 2. **Upload New Firmware:**
    ```bash
-   uvx smpmgr --port /dev/ttyACM0 upgrade result/walarc_left.signed.bin
+   smpmgr --timeout 5 --port /dev/ttyACM0 upgrade result/walarc_left.signed.bin
    ```
    *(Or `walarc_right.signed.bin` for the right half).*

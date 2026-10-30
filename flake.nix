@@ -180,18 +180,20 @@
       hal9000 = zmk-nix.legacyPackages.${system}.buildSplitKeyboard {
         name = "hal9000-firmware";
         src = configSrc;
-        board = "nice_nano_v2";
+        board = "nice_nano/nrf52840/zmk";
         shield = "hal9000_%PART%";
         zephyrDepsHash = "sha256-kWUghcKdvd9Sd/kPtwBXJh7x3aA0Obg04CaOmzR01ms=";
+        westDeps = walarc.left.westDeps;
         extraCmakeFlags = [ "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" ];
       };
 
       hal9000_dongle = zmk-nix.legacyPackages.${system}.buildKeyboard {
         name = "hal9000-dongle";
         src = configSrc;
-        board = "nice_nano_v2";
+        board = "nice_nano/nrf52840/zmk";
         shield = "hal9000_dongle";
         zephyrDepsHash = "sha256-kWUghcKdvd9Sd/kPtwBXJh7x3aA0Obg04CaOmzR01ms=";
+        westDeps = walarc.left.westDeps;
         extraCmakeFlags = [ "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" ];
       };
 
