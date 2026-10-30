@@ -183,6 +183,7 @@
         board = "nice_nano_v2";
         shield = "hal9000_%PART%";
         zephyrDepsHash = "sha256-kWUghcKdvd9Sd/kPtwBXJh7x3aA0Obg04CaOmzR01ms=";
+        extraCmakeFlags = [ "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" ];
       };
 
       hal9000_dongle = zmk-nix.legacyPackages.${system}.buildKeyboard {
@@ -191,6 +192,7 @@
         board = "nice_nano_v2";
         shield = "hal9000_dongle";
         zephyrDepsHash = "sha256-kWUghcKdvd9Sd/kPtwBXJh7x3aA0Obg04CaOmzR01ms=";
+        extraCmakeFlags = [ "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" ];
       };
 
       # Network Core BLE Controller (hci_ipc for nRF5340)
