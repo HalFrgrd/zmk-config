@@ -881,7 +881,7 @@ static int volume_slider_handle_event(const struct device *dev, struct input_eve
     ARG_UNUSED(param2);
 
     if (event->type == INPUT_EV_REL && event->code == INPUT_REL_Y) {
-        int16_t div = (param1 > 0U) ? (int16_t)param1 : 24;
+        int16_t div = (param1 > 0U) ? (int16_t)param1 : 48;
         int16_t total = (int16_t)event->value;
 
         if (state && state->remainder) {
