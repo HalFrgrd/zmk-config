@@ -165,13 +165,20 @@ struct mtch6102_data {
     struct k_work_delayable probe_work;
     uint16_t prev_x;
     uint16_t prev_y;
+    uint16_t touch_start_x;
+    uint16_t touch_start_y;
+    uint16_t touch_max_travel;
     int16_t rem_x;
     int16_t rem_y;
     uint32_t probe_count;
     int64_t last_pos_log_ms;
+    int64_t touch_start_ms;
+    int64_t last_tap_release_ms;
+    int64_t button_down_ms;
     uint8_t last_frame;
     bool has_frame;
     bool prev_touch;
+    bool tap_armed;
     bool holding_button;
     bool present;
     bool irq_configured;
@@ -454,12 +461,22 @@ static void mtch6102_work_cb(struct k_work *work)
     bool gesture_present = (pos.touch_state & MTCH6102_TOUCHSTATE_GES) != 0U;
     uint8_t frame = (pos.touch_state >> 4) & 0x0FU;
 
+    int64_t now_ms = k_uptime_get();
+
     if (pos.touched) {
-        int64_t now_ms = k_uptime_get();
         if (data->prev_touch) {
+            uint16_t dist_x = (pos.x > data->touch_start_x) ? (pos.x - data->touch_start_x)
+                                                            : (data->touch_start_x - pos.x);
+            uint16_t dist_y = (pos.y > data->touch_start_y) ? (pos.y - data->touch_start_y)
+                                                            : (data->touch_start_y - pos.y);
+            uint16_t travel = (dist_x > dist_y) ? dist_x : dist_y;
+            if (travel > data->touch_max_travel) {
+                data->touch_max_travel = travel;
+            }
+
             if (now_ms - data->last_pos_log_ms >= 100) {
                 LOG_INF("MTCH6102 pos: x=%u y=%u%s",
-                        pos.x, pos.y, data->holding_button ? " (tap&hold)" : "");
+                        pos.x, pos.y, data->holding_button ? " (btn_down)" : "");
                 data->last_pos_log_ms = now_ms;
             }
 
@@ -503,9 +520,28 @@ static void mtch6102_work_cb(struct k_work *work)
         } else {
             LOG_INF("MTCH6102 touch detected: x=%u y=%u state=0x%02x",
                     pos.x, pos.y, pos.touch_state);
+            data->touch_start_x = pos.x;
+            data->touch_start_y = pos.y;
+            data->touch_max_travel = 0;
+            data->touch_start_ms = now_ms;
             data->last_pos_log_ms = now_ms;
             data->rem_x = 0;
             data->rem_y = 0;
+
+            /* Second touch within 350 ms of a completed first tap -> press & hold left mouse button */
+            if (cfg->tap_to_click && !cfg->scroll_only && data->tap_armed &&
+                (now_ms - data->last_tap_release_ms) <= 350) {
+                data->tap_armed = false;
+                if (!data->holding_button) {
+                    k_work_cancel_delayable(&data->click_release_work);
+                    data->holding_button = true;
+                    data->button_down_ms = now_ms;
+                    LOG_INF("MTCH6102 double tap -> mouse down");
+                    input_report_key(dev, INPUT_BTN_0, 1, true, K_NO_WAIT);
+                }
+            } else {
+                data->tap_armed = false;
+            }
         }
 
         data->prev_x = pos.x;
@@ -543,36 +579,34 @@ static void mtch6102_work_cb(struct k_work *work)
         g_trackpad_touched = false;
         if (data->prev_touch) {
             LOG_INF("MTCH6102 touch released (state=0x%02x)", pos.touch_state);
+            if (data->holding_button) {
+                data->holding_button = false;
+                int64_t held_ms = now_ms - data->button_down_ms;
+                LOG_INF("MTCH6102 release -> mouse up (held %lld ms)", held_ms);
+                if (held_ms < MTCH6102_CLICK_RELEASE_MS) {
+                    k_work_reschedule(&data->click_release_work,
+                                      K_MSEC(MTCH6102_CLICK_RELEASE_MS - held_ms));
+                } else {
+                    input_report_key(dev, INPUT_BTN_0, 0, true, K_NO_WAIT);
+                }
+            } else if (cfg->tap_to_click && !cfg->scroll_only) {
+                int64_t touch_dur_ms = now_ms - data->touch_start_ms;
+                if (touch_dur_ms <= 280 && data->touch_max_travel <= 45) {
+                    data->tap_armed = true;
+                    data->last_tap_release_ms = now_ms;
+                }
+            }
         }
         data->prev_touch = false;
         data->has_frame = false;
         data->rem_x = 0;
         data->rem_y = 0;
-
-        if (data->holding_button) {
-            data->holding_button = false;
-            input_report_key(dev, INPUT_BTN_0, 0, true, K_NO_WAIT);
-        }
     }
 
     if (cfg->tap_to_click && !cfg->scroll_only && gesture_present &&
-        gesture_state != mtch6102_gesture_None) {
-        switch (gesture_state) {
-        case mtch6102_gesture_DoubleClick:
-            LOG_INF("MTCH6102 double tap (0x%02x)", gesture_state);
-            input_report_key(dev, INPUT_BTN_0, 1, true, K_NO_WAIT);
-            k_work_reschedule(&data->click_release_work, K_MSEC(MTCH6102_CLICK_RELEASE_MS));
-            break;
-        case mtch6102_gesture_ClickAndHold:
-            LOG_INF("MTCH6102 tap & hold (0x%02x)", gesture_state);
-            if (!data->holding_button) {
-                data->holding_button = true;
-                input_report_key(dev, INPUT_BTN_0, 1, true, K_NO_WAIT);
-            }
-            break;
-        default:
-            break;
-        }
+        gesture_state == mtch6102_gesture_SingleClick && !data->holding_button && !pos.touched) {
+        data->tap_armed = true;
+        data->last_tap_release_ms = now_ms;
     }
 
     /* Fast poll while touched or INT is asserted; 100 ms recovery poll otherwise */
@@ -872,6 +906,9 @@ DT_INST_FOREACH_STATUS_OKAY(MTCH6102_DEFINE)
 #include <drivers/input_processor.h>
 #include <dt-bindings/zmk/keys.h>
 #include <zmk/events/keycode_state_changed.h>
+#include <zmk/keymap.h>
+
+#define WALARC_SECONDARY_LAYER 2
 
 static int volume_slider_handle_event(const struct device *dev, struct input_event *event,
                                       uint32_t param1, uint32_t param2,
@@ -879,6 +916,16 @@ static int volume_slider_handle_event(const struct device *dev, struct input_eve
 {
     ARG_UNUSED(dev);
     ARG_UNUSED(param2);
+
+    /* When SECONDARY layer (layer 2) is active, pass all events through as a normal trackpad */
+    if (zmk_keymap_layer_active(WALARC_SECONDARY_LAYER)) {
+        return ZMK_INPUT_PROC_CONTINUE;
+    }
+
+    /* Always allow button release events through so a drag never gets stuck if layer 2 is released first */
+    if (event->type == INPUT_EV_KEY && event->value == 0) {
+        return ZMK_INPUT_PROC_CONTINUE;
+    }
 
     if (event->type == INPUT_EV_REL && event->code == INPUT_REL_Y) {
         int16_t div = (param1 > 0U) ? (int16_t)param1 : 48;

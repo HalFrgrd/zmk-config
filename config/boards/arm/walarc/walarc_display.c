@@ -9,6 +9,8 @@
 #include <zephyr/kernel.h>
 #include <lvgl.h>
 
+#include "walarc_pixelfonts.h"
+
 #include <zmk/battery.h>
 #include <zmk/display.h>
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
@@ -103,14 +105,6 @@ static void init_line_dsc(lv_draw_line_dsc_t *line_dsc, lv_color_t color, uint8_
     line_dsc->width = width;
 }
 
-static void init_label_dsc(lv_draw_label_dsc_t *label_dsc, lv_color_t color, const lv_font_t *font,
-                           lv_text_align_t align) {
-    lv_draw_label_dsc_init(label_dsc);
-    label_dsc->color = color;
-    label_dsc->font = font;
-    label_dsc->align = align;
-}
-
 static void canvas_draw_rect(lv_obj_t *canvas, lv_coord_t x, lv_coord_t y, lv_coord_t w,
                              lv_coord_t h, lv_draw_rect_dsc_t *draw_dsc) {
     lv_layer_t layer;
@@ -138,16 +132,62 @@ static void canvas_draw_line(lv_obj_t *canvas, const lv_point_t points[], uint32
     lv_canvas_finish_layer(canvas, &layer);
 }
 
-static void canvas_draw_text(lv_obj_t *canvas, lv_coord_t x, lv_coord_t y, lv_coord_t max_w,
-                             lv_draw_label_dsc_t *draw_dsc, const char *txt) {
-    lv_layer_t layer;
-    lv_canvas_init_layer(canvas, &layer);
+static int measure_pixelfont_text(const GFXfont *font, const char *txt) {
+    int width = 0;
+    for (size_t i = 0; txt[i] != '\0'; i++) {
+        uint8_t c = (uint8_t)txt[i];
+        if (c < font->first || c > font->last) {
+            continue;
+        }
+        const GFXglyph *g = &font->glyph[c - font->first];
+        if (txt[i + 1] != '\0') {
+            width += g->xAdvance;
+        } else {
+            width += g->xOffset + g->width;
+        }
+    }
+    return width;
+}
 
-    draw_dsc->text = txt;
-    lv_area_t coords = {x, y, x + max_w - 1, y + 32};
-    lv_draw_label(&layer, draw_dsc, &coords);
+static void draw_pixelfont_centered(const GFXfont *font, int box_x, int box_w, int top_y,
+                                    const char *txt, bool invert) {
+    uint8_t *buf = lv_canvas_get_draw_buf(portrait_canvas)->data;
+    const uint32_t stride = lv_draw_buf_width_to_stride(PORTRAIT_W, CANVAS_COLOR_FORMAT);
+    const uint8_t bg_byte = buf[0];
+    const uint8_t fg_byte = bg_byte ^ 0xFFU;
+    const uint8_t draw_byte = invert ? bg_byte : fg_byte;
 
-    lv_canvas_finish_layer(canvas, &layer);
+    int text_w = measure_pixelfont_text(font, txt);
+    int cursor_x = box_x + (box_w - text_w) / 2;
+
+    /* In PixelFonts, capital letters have yOffset = -cap_height, so baseline = top_y + cap_height */
+    int cap_h = -font->glyph['A' - font->first].yOffset;
+    int baseline_y = top_y + cap_h;
+
+    for (size_t i = 0; txt[i] != '\0'; i++) {
+        uint8_t c = (uint8_t)txt[i];
+        if (c < font->first || c > font->last) {
+            continue;
+        }
+        const GFXglyph *g = &font->glyph[c - font->first];
+        const uint8_t *bm = &font->bitmap[g->bitmapOffset];
+        uint32_t bit_idx = 0;
+
+        for (uint8_t r = 0; r < g->height; r++) {
+            int py = baseline_y + g->yOffset + r;
+            for (uint8_t col = 0; col < g->width; col++) {
+                int px = cursor_x + g->xOffset + col;
+                uint8_t b = bm[bit_idx >> 3];
+                if ((b & (0x80U >> (bit_idx & 7U))) != 0U) {
+                    if (px >= 0 && px < PORTRAIT_W && py >= 0 && py < PORTRAIT_H) {
+                        buf[py * stride + px] = draw_byte;
+                    }
+                }
+                bit_idx++;
+            }
+        }
+        cursor_x += g->xAdvance;
+    }
 }
 
 static void flush_portrait_to_screen(void) {
@@ -192,7 +232,7 @@ static void draw_battery_section(const struct walarc_ui_state *st) {
         canvas_draw_rect(portrait_canvas, bx + 3, by + 3, fill_w, bh - 6, &fg_rect);
     }
 
-    /* Percentage text below battery icon */
+    /* Percentage text below battery icon (17px tall semibold PixelFont) */
     char bat_buf[16];
     if (st->usb_powered) {
         snprintf(bat_buf, sizeof(bat_buf), "%u%%+", pct);
@@ -200,9 +240,7 @@ static void draw_battery_section(const struct walarc_ui_state *st) {
         snprintf(bat_buf, sizeof(bat_buf), "%u%%", pct);
     }
 
-    lv_draw_label_dsc_t lbl_dsc;
-    init_label_dsc(&lbl_dsc, COLOR_FG, &lv_font_montserrat_16, LV_TEXT_ALIGN_CENTER);
-    canvas_draw_text(portrait_canvas, 0, 30, PORTRAIT_W, &lbl_dsc, bat_buf);
+    draw_pixelfont_centered(&pixelfont_17x7_semibold, 0, PORTRAIT_W, 29, bat_buf, false);
 }
 
 static void draw_connection_section(const struct walarc_ui_state *st) {
@@ -211,50 +249,40 @@ static void draw_connection_section(const struct walarc_ui_state *st) {
     init_rect_dsc(&fg_rect, COLOR_FG);
     init_rect_dsc(&bg_rect, COLOR_BG);
 
-    lv_draw_label_dsc_t lbl_12;
-    lv_draw_label_dsc_t lbl_14;
-    init_label_dsc(&lbl_12, COLOR_FG, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
-    init_label_dsc(&lbl_14, COLOR_FG, &lv_font_montserrat_14, LV_TEXT_ALIGN_CENTER);
-
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     if (st->transport == ZMK_TRANSPORT_USB) {
-        canvas_draw_text(portrait_canvas, 0, 61, PORTRAIT_W, &lbl_14, "USB");
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 61, "USB", false);
     } else {
         char ble_title[16];
         const char *state_str = st->ble_connected ? "OK" : (st->ble_open ? "ADV" : "DISC");
         snprintf(ble_title, sizeof(ble_title), "BT%d %s", st->ble_profile_idx + 1, state_str);
-        canvas_draw_text(portrait_canvas, 0, 61, PORTRAIT_W, &lbl_14, ble_title);
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 61, ble_title, false);
     }
 
-    /* Draw 5 BLE profile indicator boxes across x=5..63, y=83..97 (each 10x14, 2px gap) */
+    /* Draw 5 BLE profile indicator boxes across x=5..63, y=83..99 (each 10x17, 2px gap) */
     for (int i = 0; i < 5; i++) {
         int px = 5 + i * 12;
-        int py = 83;
+        int py = 82;
         bool active = (i == st->ble_profile_idx);
 
-        canvas_draw_rect(portrait_canvas, px, py, 10, 14, &fg_rect);
+        canvas_draw_rect(portrait_canvas, px, py, 10, 17, &fg_rect);
         if (!active) {
-            canvas_draw_rect(portrait_canvas, px + 1, py + 1, 8, 12, &bg_rect);
+            canvas_draw_rect(portrait_canvas, px + 1, py + 1, 8, 15, &bg_rect);
         }
 
         char num_str[2] = {(char)('1' + i), '\0'};
-        lv_draw_label_dsc_t num_dsc;
-        init_label_dsc(&num_dsc, active ? COLOR_BG : COLOR_FG, &lv_font_montserrat_12,
-                       LV_TEXT_ALIGN_CENTER);
-        canvas_draw_text(portrait_canvas, px, py + 1, 10, &num_dsc, num_str);
+        draw_pixelfont_centered(&pixelfont_11x5_thin, px, 10, py + 3, num_str, active);
     }
 #else
-    canvas_draw_text(portrait_canvas, 0, 61, PORTRAIT_W, &lbl_12, "SPLIT");
+    draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 60, "SPLIT", false);
 
-    /* Status badge at y=80..98 */
-    canvas_draw_rect(portrait_canvas, 6, 80, PORTRAIT_W - 12, 18, &fg_rect);
+    /* Status badge at y=80..99 */
+    canvas_draw_rect(portrait_canvas, 4, 80, PORTRAIT_W - 8, 19, &fg_rect);
     if (st->periph_connected) {
-        lv_draw_label_dsc_t inv_dsc;
-        init_label_dsc(&inv_dsc, COLOR_BG, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
-        canvas_draw_text(portrait_canvas, 6, 82, PORTRAIT_W - 12, &inv_dsc, "LINKED");
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "LINKED", true);
     } else {
-        canvas_draw_rect(portrait_canvas, 7, 81, PORTRAIT_W - 14, 16, &bg_rect);
-        canvas_draw_text(portrait_canvas, 6, 82, PORTRAIT_W - 12, &lbl_12, "SEARCH");
+        canvas_draw_rect(portrait_canvas, 5, 81, PORTRAIT_W - 10, 17, &bg_rect);
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "SEARCH", false);
     }
 #endif
 }
@@ -263,26 +291,17 @@ static void draw_layer_section(const struct walarc_ui_state *st) {
     lv_draw_rect_dsc_t fg_rect;
     init_rect_dsc(&fg_rect, COLOR_FG);
 
-    lv_draw_label_dsc_t cap_dsc;
-    init_label_dsc(&cap_dsc, COLOR_FG, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
-
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
-    canvas_draw_text(portrait_canvas, 0, 114, PORTRAIT_W, &cap_dsc, "LAYER");
+    draw_pixelfont_centered(&pixelfont_11x5_thin, 0, PORTRAIT_W, 114, "LAYER", false);
 
     /* Badge at bottom for active layer name (y=131..152) */
     canvas_draw_rect(portrait_canvas, 2, 131, PORTRAIT_W - 4, 21, &fg_rect);
-
-    lv_draw_label_dsc_t layer_dsc;
-    init_label_dsc(&layer_dsc, COLOR_BG, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
-    canvas_draw_text(portrait_canvas, 2, 135, PORTRAIT_W - 4, &layer_dsc, st->layer_name);
+    draw_pixelfont_centered(&pixelfont_13x7_semibold, 2, PORTRAIT_W - 4, 135, st->layer_name, true);
 #else
-    canvas_draw_text(portrait_canvas, 0, 114, PORTRAIT_W, &cap_dsc, "ROLE");
+    draw_pixelfont_centered(&pixelfont_11x5_thin, 0, PORTRAIT_W, 114, "ROLE", false);
 
     canvas_draw_rect(portrait_canvas, 2, 131, PORTRAIT_W - 4, 21, &fg_rect);
-
-    lv_draw_label_dsc_t role_dsc;
-    init_label_dsc(&role_dsc, COLOR_BG, &lv_font_montserrat_12, LV_TEXT_ALIGN_CENTER);
-    canvas_draw_text(portrait_canvas, 2, 135, PORTRAIT_W - 4, &role_dsc, "RIGHT");
+    draw_pixelfont_centered(&pixelfont_13x7_semibold, 2, PORTRAIT_W - 4, 135, "RIGHT", true);
 #endif
 }
 
