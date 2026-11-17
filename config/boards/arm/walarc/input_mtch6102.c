@@ -18,6 +18,7 @@
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/spinlock.h>
 #include <drivers/ext_power.h>
 #include <string.h>
 
@@ -419,20 +420,23 @@ static void mtch6102_click_release_cb(struct k_work *work)
     input_report_key(data->dev, INPUT_BTN_0, 0, true, K_NO_WAIT);
 }
 
-static volatile bool g_trackpad_touched;
-static volatile uint16_t g_trackpad_x;
-static volatile uint16_t g_trackpad_y;
-static volatile uint16_t g_trackpad_max_x = 192U;
-static volatile uint16_t g_trackpad_max_y = 512U;
+static struct k_spinlock g_trackpad_lock;
+static bool g_trackpad_touched;
+static uint16_t g_trackpad_x;
+static uint16_t g_trackpad_y;
+static uint16_t g_trackpad_max_x = 192U;
+static uint16_t g_trackpad_max_y = 512U;
 
 void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
                                      uint16_t *max_x, uint16_t *max_y)
 {
-    *touched = g_trackpad_touched;
-    *x = g_trackpad_x;
-    *y = g_trackpad_y;
-    *max_x = g_trackpad_max_x;
-    *max_y = g_trackpad_max_y;
+    K_SPINLOCK(&g_trackpad_lock) {
+        *touched = g_trackpad_touched;
+        *x = g_trackpad_x;
+        *y = g_trackpad_y;
+        *max_x = g_trackpad_max_x;
+        *max_y = g_trackpad_max_y;
+    }
 }
 
 static void mtch6102_work_cb(struct k_work *work)
@@ -570,13 +574,17 @@ static void mtch6102_work_cb(struct k_work *work)
             ui_y = max_y - ui_y;
         }
 
-        g_trackpad_max_x = max_x;
-        g_trackpad_max_y = max_y;
-        g_trackpad_x = ui_x;
-        g_trackpad_y = ui_y;
-        g_trackpad_touched = true;
+        K_SPINLOCK(&g_trackpad_lock) {
+            g_trackpad_max_x = max_x;
+            g_trackpad_max_y = max_y;
+            g_trackpad_x = ui_x;
+            g_trackpad_y = ui_y;
+            g_trackpad_touched = true;
+        }
     } else {
-        g_trackpad_touched = false;
+        K_SPINLOCK(&g_trackpad_lock) {
+            g_trackpad_touched = false;
+        }
         if (data->prev_touch) {
             LOG_INF("MTCH6102 touch released (state=0x%02x)", pos.touch_state);
             if (data->holding_button) {

@@ -39,6 +39,15 @@ __attribute__((weak)) void walarc_trackpad_get_touch_state(bool *touched, uint16
 
 #define TOUCH_CIRCLE_R 5
 
+/* Touch pointer smoothing parameters (Q8 fixed-point: 256 units = 1 px) */
+#define TOUCH_ACTIVE_POLL_MS  10
+#define TOUCH_IDLE_POLL_MS    20
+#define TOUCH_RELEASE_HOLD_MS 40
+#define TOUCH_ALPHA_MIN_Q8    38  /* ~0.15 per 10 ms (~60 ms tau) for slow / resting finger */
+#define TOUCH_ALPHA_MAX_Q8    108 /* ~0.42 per 10 ms (~18 ms tau) for fast swipes */
+#define TOUCH_FAST_DIST_Q8    (16 << 8)
+#define TOUCH_HYST_Q8         156 /* ~0.61 px Schmitt threshold to stop 1-px edge chatter */
+
 /* Physical LS011B7DH03 panel dimensions (landscape scanlines) */
 #define PANEL_W 160
 #define PANEL_H 68
@@ -190,7 +199,26 @@ static void draw_pixelfont_centered(const GFXfont *font, int box_x, int box_w, i
     }
 }
 
-static void flush_portrait_to_screen(void) {
+static void portrait_circle_to_screen_rows(int cx, int32_t *y1, int32_t *y2) {
+    int p_x1 = cx - TOUCH_CIRCLE_R;
+    int p_x2 = cx + TOUCH_CIRCLE_R;
+    if (p_x1 < 0) {
+        p_x1 = 0;
+    }
+    if (p_x2 >= PORTRAIT_W) {
+        p_x2 = PORTRAIT_W - 1;
+    }
+
+    if (WALARC_PORTRAIT_ROTATION == LV_DISPLAY_ROTATION_270) {
+        *y1 = p_x1;
+        *y2 = p_x2;
+    } else {
+        *y1 = (PORTRAIT_W - 1) - p_x2;
+        *y2 = (PORTRAIT_W - 1) - p_x1;
+    }
+}
+
+static void flush_portrait_to_screen(bool partial_touch, uint8_t prev_cx, uint8_t next_cx) {
     const uint8_t *src = lv_canvas_get_draw_buf(portrait_canvas)->data;
     uint8_t *dst = lv_canvas_get_draw_buf(screen_canvas)->data;
 
@@ -199,7 +227,34 @@ static void flush_portrait_to_screen(void) {
 
     lv_draw_sw_rotate(src, dst, PORTRAIT_W, PORTRAIT_H, src_stride, dst_stride,
                       WALARC_PORTRAIT_ROTATION, CANVAS_COLOR_FORMAT);
-    lv_obj_invalidate(screen_canvas);
+
+    if (partial_touch) {
+        int32_t old_y1, old_y2, new_y1, new_y2;
+        portrait_circle_to_screen_rows(prev_cx, &old_y1, &old_y2);
+        portrait_circle_to_screen_rows(next_cx, &new_y1, &new_y2);
+
+        int32_t min_y1 = (old_y1 < new_y1) ? old_y1 : new_y1;
+        int32_t max_y2 = (old_y2 > new_y2) ? old_y2 : new_y2;
+        int32_t gap = ((old_y1 > new_y1) ? old_y1 : new_y1) -
+                      ((old_y2 < new_y2) ? old_y2 : new_y2) - 1;
+
+        if (gap <= 6) {
+            lv_area_t dirty = {0, min_y1, PANEL_W - 1, max_y2};
+            lv_obj_invalidate_area(screen_canvas, &dirty);
+        } else {
+            lv_area_t old_dirty = {0, old_y1, PANEL_W - 1, old_y2};
+            lv_area_t new_dirty = {0, new_y1, PANEL_W - 1, new_y2};
+            lv_obj_invalidate_area(screen_canvas, &old_dirty);
+            lv_obj_invalidate_area(screen_canvas, &new_dirty);
+        }
+    } else {
+        lv_obj_invalidate(screen_canvas);
+    }
+
+    lv_timer_t *refr = lv_display_get_refr_timer(NULL);
+    if (refr != NULL) {
+        lv_timer_ready(refr);
+    }
 }
 
 static void draw_hline(int y, int x1, int x2, uint8_t width) {
@@ -329,7 +384,8 @@ static void draw_touch_circle(int cx, int cy) {
     }
 }
 
-static void render_portrait_screen(const struct walarc_ui_state *st) {
+static void render_portrait_screen(const struct walarc_ui_state *st, bool partial_touch,
+                                   uint8_t prev_cx) {
     /* Fill entire portrait canvas with background */
     lv_canvas_fill_bg(portrait_canvas, COLOR_BG, LV_OPA_COVER);
 
@@ -349,18 +405,56 @@ static void render_portrait_screen(const struct walarc_ui_state *st) {
     }
 
     /* Rotate portrait canvas into 160x68 screen canvas */
-    flush_portrait_to_screen();
+    flush_portrait_to_screen(partial_touch, prev_cx, st->touch_cx);
 }
 
-static void collect_ui_state(struct walarc_ui_state *st) {
-    memset(st, 0, sizeof(*st));
+struct touch_smoother {
+    bool active;
+    int32_t x_q8;
+    int32_t y_q8;
+    int32_t target_x_q8;
+    int32_t target_y_q8;
+    uint8_t disp_cx;
+    uint8_t disp_cy;
+    int64_t last_step_ms;
+    int64_t last_seen_touch_ms;
+};
 
+static struct touch_smoother g_smoother;
+
+static uint8_t quantize_hysteresis_q8(int32_t pos_q8, uint8_t prev_px, uint8_t min_px,
+                                      uint8_t max_px) {
+    int32_t prev_q8 = (int32_t)prev_px << 8;
+    int32_t diff = pos_q8 - prev_q8;
+    if (diff > -TOUCH_HYST_Q8 && diff < TOUCH_HYST_Q8) {
+        return prev_px;
+    }
+
+    int32_t px = (pos_q8 + 128) >> 8;
+    if (px < min_px) {
+        px = min_px;
+    } else if (px > max_px) {
+        px = max_px;
+    }
+    return (uint8_t)px;
+}
+
+static void update_smoothed_touch(struct walarc_ui_state *st) {
     bool touched = false;
     uint16_t tx = 0;
     uint16_t ty = 0;
     uint16_t max_x = 192;
     uint16_t max_y = 512;
     walarc_trackpad_get_touch_state(&touched, &tx, &ty, &max_x, &max_y);
+
+    const uint8_t min_cx = TOUCH_CIRCLE_R;
+    const uint8_t max_cx = (PORTRAIT_W - 1) - TOUCH_CIRCLE_R;
+    const uint8_t min_cy = TOUCH_CIRCLE_R;
+    const uint8_t max_cy = (PORTRAIT_H - 1) - TOUCH_CIRCLE_R;
+    const int32_t span_x = max_cx - min_cx;
+    const int32_t span_y = max_cy - min_cy;
+
+    int64_t now_ms = k_uptime_get();
 
     if (touched) {
         if (max_x == 0) {
@@ -375,13 +469,93 @@ static void collect_ui_state(struct walarc_ui_state *st) {
         if (ty > max_y) {
             ty = max_y;
         }
-        const int span_x = (PORTRAIT_W - 1) - (2 * TOUCH_CIRCLE_R);
-        const int span_y = (PORTRAIT_H - 1) - (2 * TOUCH_CIRCLE_R);
 
-        st->touch_active = true;
-        st->touch_cx = (uint8_t)(TOUCH_CIRCLE_R + ((uint32_t)tx * span_x) / max_x);
-        st->touch_cy = (uint8_t)(TOUCH_CIRCLE_R + ((uint32_t)ty * span_y) / max_y);
+        int32_t target_x_q8 = ((int32_t)min_cx << 8) +
+                              (((int32_t)tx * (span_x << 8) + (max_x / 2)) / max_x);
+        int32_t target_y_q8 = ((int32_t)min_cy << 8) +
+                              (((int32_t)ty * (span_y << 8) + (max_y / 2)) / max_y);
+
+        g_smoother.target_x_q8 = target_x_q8;
+        g_smoother.target_y_q8 = target_y_q8;
+        g_smoother.last_seen_touch_ms = now_ms;
+
+        if (!g_smoother.active) {
+            g_smoother.active = true;
+            g_smoother.x_q8 = target_x_q8;
+            g_smoother.y_q8 = target_y_q8;
+            g_smoother.disp_cx = (uint8_t)((target_x_q8 + 128) >> 8);
+            g_smoother.disp_cy = (uint8_t)((target_y_q8 + 128) >> 8);
+            g_smoother.last_step_ms = now_ms;
+
+            st->touch_active = true;
+            st->touch_cx = g_smoother.disp_cx;
+            st->touch_cy = g_smoother.disp_cy;
+            return;
+        }
+    } else {
+        if (!g_smoother.active) {
+            return;
+        }
+        if ((now_ms - g_smoother.last_seen_touch_ms) > TOUCH_RELEASE_HOLD_MS) {
+            g_smoother.active = false;
+            return;
+        }
     }
+
+    int32_t dt_ms = (int32_t)(now_ms - g_smoother.last_step_ms);
+    if (dt_ms > 0) {
+        int steps = dt_ms / TOUCH_ACTIVE_POLL_MS;
+        if (steps < 1) {
+            steps = 1;
+        } else if (steps > 6) {
+            steps = 6;
+        }
+        g_smoother.last_step_ms = now_ms;
+
+        for (int s = 0; s < steps; s++) {
+            int32_t err_x = g_smoother.target_x_q8 - g_smoother.x_q8;
+            int32_t err_y = g_smoother.target_y_q8 - g_smoother.y_q8;
+            int32_t abs_x = (err_x < 0) ? -err_x : err_x;
+            int32_t abs_y = (err_y < 0) ? -err_y : err_y;
+            int32_t dist_q8 =
+                (abs_x > abs_y) ? (abs_x + (abs_y >> 1)) : (abs_y + (abs_x >> 1));
+
+            int32_t alpha = TOUCH_ALPHA_MIN_Q8;
+            if (dist_q8 >= TOUCH_FAST_DIST_Q8) {
+                alpha = TOUCH_ALPHA_MAX_Q8;
+            } else if (dist_q8 > 0) {
+                alpha += ((TOUCH_ALPHA_MAX_Q8 - TOUCH_ALPHA_MIN_Q8) * dist_q8) /
+                         TOUCH_FAST_DIST_Q8;
+            }
+
+            int32_t step_x = (err_x * alpha) >> 8;
+            if (step_x == 0 && err_x != 0) {
+                step_x = (err_x > 0) ? 1 : -1;
+            }
+            int32_t step_y = (err_y * alpha) >> 8;
+            if (step_y == 0 && err_y != 0) {
+                step_y = (err_y > 0) ? 1 : -1;
+            }
+
+            g_smoother.x_q8 += step_x;
+            g_smoother.y_q8 += step_y;
+        }
+
+        g_smoother.disp_cx =
+            quantize_hysteresis_q8(g_smoother.x_q8, g_smoother.disp_cx, min_cx, max_cx);
+        g_smoother.disp_cy =
+            quantize_hysteresis_q8(g_smoother.y_q8, g_smoother.disp_cy, min_cy, max_cy);
+    }
+
+    st->touch_active = true;
+    st->touch_cx = g_smoother.disp_cx;
+    st->touch_cy = g_smoother.disp_cy;
+}
+
+static void collect_ui_state(struct walarc_ui_state *st) {
+    memset(st, 0, sizeof(*st));
+
+    update_smoothed_touch(st);
 
     st->battery_pct = zmk_battery_state_of_charge();
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
@@ -418,15 +592,41 @@ static void collect_ui_state(struct walarc_ui_state *st) {
 #endif
 }
 
+static uint32_t current_timer_period = TOUCH_IDLE_POLL_MS;
+
 static void status_timer_cb(lv_timer_t *timer) {
-    ARG_UNUSED(timer);
     struct walarc_ui_state next_state;
     collect_ui_state(&next_state);
 
-    if (!state_initialized || memcmp(&next_state, &current_state, sizeof(next_state)) != 0) {
+    if (timer != NULL) {
+        uint32_t target_period =
+            next_state.touch_active ? TOUCH_ACTIVE_POLL_MS : TOUCH_IDLE_POLL_MS;
+        if (target_period != current_timer_period) {
+            current_timer_period = target_period;
+            lv_timer_set_period(timer, target_period);
+        }
+    }
+
+    bool need_render = false;
+    bool partial_touch = false;
+    uint8_t prev_cx = current_state.touch_cx;
+
+    if (!state_initialized || next_state.touch_active != current_state.touch_active) {
+        need_render = true;
+    } else if (next_state.touch_active) {
+        if (next_state.touch_cx != current_state.touch_cx ||
+            next_state.touch_cy != current_state.touch_cy) {
+            need_render = true;
+            partial_touch = true;
+        }
+    } else if (memcmp(&next_state, &current_state, sizeof(next_state)) != 0) {
+        need_render = true;
+    }
+
+    if (need_render) {
         current_state = next_state;
         state_initialized = true;
-        render_portrait_screen(&current_state);
+        render_portrait_screen(&current_state, partial_touch, prev_cx);
     }
 }
 
@@ -447,8 +647,8 @@ lv_obj_t *zmk_display_status_screen(void) {
     /* Initial render */
     status_timer_cb(NULL);
 
-    /* Poll state changes on the LVGL display thread every 30 ms (~33 Hz) */
-    lv_timer_create(status_timer_cb, 30, NULL);
+    /* Poll UI state at 20 ms when idle, boosting to 10 ms (100 Hz) while touching */
+    lv_timer_create(status_timer_cb, TOUCH_IDLE_POLL_MS, NULL);
 
     return screen;
 }
