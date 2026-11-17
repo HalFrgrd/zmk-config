@@ -33,8 +33,8 @@ __attribute__((weak)) void walarc_trackpad_get_touch_state(bool *touched, uint16
     *touched = false;
     *x = 0;
     *y = 0;
-    *max_x = 192;
-    *max_y = 512;
+    *max_x = 208;
+    *max_y = 528;
 }
 
 #define TOUCH_CIRCLE_R 5
@@ -443,8 +443,8 @@ static void update_smoothed_touch(struct walarc_ui_state *st) {
     bool touched = false;
     uint16_t tx = 0;
     uint16_t ty = 0;
-    uint16_t max_x = 192;
-    uint16_t max_y = 512;
+    uint16_t max_x = 208;
+    uint16_t max_y = 528;
     walarc_trackpad_get_touch_state(&touched, &tx, &ty, &max_x, &max_y);
 
     const uint8_t min_cx = TOUCH_CIRCLE_R;
@@ -458,10 +458,10 @@ static void update_smoothed_touch(struct walarc_ui_state *st) {
 
     if (touched) {
         if (max_x == 0) {
-            max_x = 192;
+            max_x = 208;
         }
         if (max_y == 0) {
-            max_y = 512;
+            max_y = 528;
         }
         if (tx > max_x) {
             tx = max_x;

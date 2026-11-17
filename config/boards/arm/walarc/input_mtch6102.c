@@ -424,8 +424,8 @@ static struct k_spinlock g_trackpad_lock;
 static bool g_trackpad_touched;
 static uint16_t g_trackpad_x;
 static uint16_t g_trackpad_y;
-static uint16_t g_trackpad_max_x = 192U;
-static uint16_t g_trackpad_max_y = 512U;
+static uint16_t g_trackpad_max_x = 208U;
+static uint16_t g_trackpad_max_y = 528U;
 
 void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
                                      uint16_t *max_x, uint16_t *max_y)
@@ -554,10 +554,24 @@ static void mtch6102_work_cb(struct k_work *work)
         data->last_frame = frame;
         data->has_frame = true;
 
-        uint16_t max_x = (cfg->rx_channels > 1U) ? ((uint16_t)(cfg->rx_channels - 1U) * 64U) : 192U;
-        uint16_t max_y = (cfg->tx_channels > 1U) ? ((uint16_t)(cfg->tx_channels - 1U) * 64U) : 512U;
-        uint16_t ui_x = (pos.x > max_x) ? max_x : pos.x;
-        uint16_t ui_y = (pos.y > max_y) ? max_y : pos.y;
+        /*
+         * Per MTCH6102 datasheet (DS40001750A §6.3), coordinate range is
+         * 0..(64 * N), with 64 units between adjacent channels and 32 units
+         * past the centerline of each outer edge (so for 4 X channels,
+         * COL_0..COL_3 centers sit at 32, 96, 160, 224 within 0..256, and
+         * midpoint is 128). Inset symmetrically by 24 units so reaching
+         * either outer column hits 0% / 100% without hanging off the PCB.
+         */
+        uint16_t raw_max_x = (cfg->rx_channels > 0U) ? ((uint16_t)cfg->rx_channels * 64U) : 256U;
+        uint16_t raw_max_y = (cfg->tx_channels > 0U) ? ((uint16_t)cfg->tx_channels * 64U) : 576U;
+        uint16_t margin_x = (raw_max_x > 64U) ? 24U : 0U;
+        uint16_t margin_y = (raw_max_y > 64U) ? 24U : 0U;
+        uint16_t max_x = raw_max_x - (2U * margin_x);
+        uint16_t max_y = raw_max_y - (2U * margin_y);
+        uint16_t ui_x = (pos.x <= margin_x) ? 0U
+                      : ((pos.x >= (raw_max_x - margin_x)) ? max_x : (pos.x - margin_x));
+        uint16_t ui_y = (pos.y <= margin_y) ? 0U
+                      : ((pos.y >= (raw_max_y - margin_y)) ? max_y : (pos.y - margin_y));
 
         if (cfg->swap_xy) {
             uint16_t tmp = ui_x;
