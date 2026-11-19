@@ -18,6 +18,7 @@
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/spinlock.h>
 #include <drivers/ext_power.h>
 #include <string.h>
@@ -182,7 +183,9 @@ struct mtch6102_data {
     bool tap_armed;
     bool holding_button;
     bool present;
+    bool cb_added;
     bool irq_configured;
+    bool suspended;
 };
 
 /* --- Open-Drain Clock-Stretch-Safe I2C Transport --- */
@@ -446,7 +449,7 @@ static void mtch6102_work_cb(struct k_work *work)
     const struct device *dev = data->dev;
     const struct mtch6102_config *cfg = dev->config;
 
-    if (!data->present) {
+    if (!data->present || data->suspended) {
         return;
     }
 
@@ -631,11 +634,17 @@ static void mtch6102_work_cb(struct k_work *work)
         data->last_tap_release_ms = now_ms;
     }
 
-    /* Fast poll while touched or INT is asserted; 100 ms recovery poll otherwise */
+    /*
+     * Fast poll (12 ms) while touched or INT is asserted.
+     * Once untouched and INT has released high, stop host I2C polling completely
+     * when the falling-edge IRQ is armed so both nRF5340 and MTCH6102 sleep
+     * undisturbed (<1 uA between IDLEPERIOD scans, DS40001750A §9.0 / Table 18-1)
+     * and wake immediately via INT on the next touch.
+     */
     bool int_active = (gpio_pin_get_raw(cfg->int_gpio.port, cfg->int_gpio.pin) == 0);
     if (pos.touched || int_active) {
         k_work_reschedule(&data->work, K_MSEC(MTCH6102_ACTIVE_POLL_MS));
-    } else {
+    } else if (!data->irq_configured) {
         k_work_reschedule(&data->work, K_MSEC(MTCH6102_RECOVERY_MS));
     }
 }
@@ -798,7 +807,7 @@ static void mtch6102_probe_cb(struct k_work *work)
     const struct device *dev = data->dev;
     const struct mtch6102_config *cfg = dev->config;
 
-    if (data->present) {
+    if (data->present || data->suspended) {
         return;
     }
 
@@ -849,10 +858,14 @@ static void mtch6102_probe_cb(struct k_work *work)
 
     data->present = true;
 
-    if (!data->irq_configured) {
+    if (!data->cb_added) {
         gpio_init_callback(&data->int_gpio_cb, mtch6102_gpio_isr, BIT(cfg->int_gpio.pin));
-        if (gpio_add_callback(cfg->int_gpio.port, &data->int_gpio_cb) == 0 &&
-            gpio_pin_interrupt_configure_dt(&cfg->int_gpio, GPIO_INT_EDGE_FALLING) == 0) {
+        if (gpio_add_callback(cfg->int_gpio.port, &data->int_gpio_cb) == 0) {
+            data->cb_added = true;
+        }
+    }
+    if (data->cb_added && !data->irq_configured) {
+        if (gpio_pin_interrupt_configure_dt(&cfg->int_gpio, GPIO_INT_EDGE_FALLING) == 0) {
             data->irq_configured = true;
         }
     }
@@ -860,9 +873,78 @@ static void mtch6102_probe_cb(struct k_work *work)
     LOG_INF("MTCH6102 trackpad ready (INT_RAW=%d)",
             gpio_pin_get_raw(cfg->int_gpio.port, cfg->int_gpio.pin));
 
-    /* Start acquisition / 100ms recovery loop */
+    /* Perform initial read to clear any pending INT assertion, then sleep until touch IRQ */
     k_work_reschedule(&data->work, K_MSEC(10));
 }
+
+static void mtch6102_configure_bus_gpios(const struct mtch6102_config *cfg)
+{
+    gpio_pin_configure(cfg->sda_gpio.port, cfg->sda_gpio.pin,
+                       GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
+    gpio_pin_configure(cfg->scl_gpio.port, cfg->scl_gpio.pin,
+                       GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
+    if (cfg->alt_scl_gpio.port != NULL && gpio_is_ready_dt(&cfg->alt_scl_gpio)) {
+        gpio_pin_configure(cfg->alt_scl_gpio.port, cfg->alt_scl_gpio.pin,
+                           GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
+    }
+    gpio_pin_configure(cfg->int_gpio.port, cfg->int_gpio.pin, GPIO_INPUT | GPIO_PULL_UP);
+}
+
+#if IS_ENABLED(CONFIG_PM_DEVICE)
+static int mtch6102_pm_action(const struct device *dev, enum pm_device_action action)
+{
+    const struct mtch6102_config *cfg = dev->config;
+    struct mtch6102_data *data = dev->data;
+
+    switch (action) {
+    case PM_DEVICE_ACTION_SUSPEND:
+        data->suspended = true;
+        if (data->irq_configured) {
+            gpio_pin_interrupt_configure_dt(&cfg->int_gpio, GPIO_INT_DISABLE);
+            data->irq_configured = false;
+        }
+        k_work_cancel_delayable(&data->work);
+        k_work_cancel_delayable(&data->probe_work);
+        k_work_cancel_delayable(&data->click_release_work);
+
+        if (data->holding_button) {
+            data->holding_button = false;
+            input_report_key(dev, INPUT_BTN_0, 0, true, K_NO_WAIT);
+        }
+
+        K_SPINLOCK(&g_trackpad_lock) {
+            g_trackpad_touched = false;
+        }
+
+        /* Place controller into <500 nA Standby (MODE=0x00) before VPERIPH shuts off */
+        if (data->present) {
+            (void)mtch6102_write_register(dev, mtch6102_core_MODE, MTCH6102_MODE_STANDBY);
+            data->present = false;
+        }
+        data->prev_touch = false;
+        data->has_frame = false;
+
+        /* Disconnect pull-ups so unpowered VPERIPH rail is not back-powered via ESD diodes */
+        gpio_pin_configure(cfg->sda_gpio.port, cfg->sda_gpio.pin, GPIO_DISCONNECTED);
+        gpio_pin_configure(cfg->scl_gpio.port, cfg->scl_gpio.pin, GPIO_DISCONNECTED);
+        if (cfg->alt_scl_gpio.port != NULL && gpio_is_ready_dt(&cfg->alt_scl_gpio)) {
+            gpio_pin_configure(cfg->alt_scl_gpio.port, cfg->alt_scl_gpio.pin, GPIO_DISCONNECTED);
+        }
+        gpio_pin_configure(cfg->int_gpio.port, cfg->int_gpio.pin, GPIO_DISCONNECTED);
+        return 0;
+
+    case PM_DEVICE_ACTION_RESUME:
+        mtch6102_configure_bus_gpios(cfg);
+        data->suspended = false;
+        data->probe_count = 0;
+        k_work_reschedule(&data->probe_work, K_MSEC(60));
+        return 0;
+
+    default:
+        return -ENOTSUP;
+    }
+}
+#endif /* IS_ENABLED(CONFIG_PM_DEVICE) */
 
 static int mtch6102_init(const struct device *dev)
 {
@@ -882,15 +964,7 @@ static int mtch6102_init(const struct device *dev)
         return -ENODEV;
     }
 
-    gpio_pin_configure(cfg->sda_gpio.port, cfg->sda_gpio.pin,
-                       GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
-    gpio_pin_configure(cfg->scl_gpio.port, cfg->scl_gpio.pin,
-                       GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
-    if (cfg->alt_scl_gpio.port != NULL && gpio_is_ready_dt(&cfg->alt_scl_gpio)) {
-        gpio_pin_configure(cfg->alt_scl_gpio.port, cfg->alt_scl_gpio.pin,
-                           GPIO_INPUT | GPIO_OUTPUT_HIGH | GPIO_OPEN_DRAIN | GPIO_PULL_UP);
-    }
-    gpio_pin_configure(cfg->int_gpio.port, cfg->int_gpio.pin, GPIO_INPUT | GPIO_PULL_UP);
+    mtch6102_configure_bus_gpios(cfg);
 
     /* Schedule initial probe after VPERIPH and MTCH6102 finish power-on reset */
     k_work_reschedule(&data->probe_work, K_MSEC(250));
@@ -916,8 +990,10 @@ static int mtch6102_init(const struct device *dev)
         .invert_y = DT_INST_PROP(inst, invert_y),                                                  \
     };                                                                                             \
     static struct mtch6102_data mtch6102_data_##inst;                                              \
-    DEVICE_DT_INST_DEFINE(inst, mtch6102_init, NULL, &mtch6102_data_##inst,                        \
-                          &mtch6102_config_##inst, POST_KERNEL, MTCH6102_INIT_PRIORITY, NULL);
+    PM_DEVICE_DT_INST_DEFINE(inst, mtch6102_pm_action);                                            \
+    DEVICE_DT_INST_DEFINE(inst, mtch6102_init, PM_DEVICE_DT_INST_GET(inst),                        \
+                          &mtch6102_data_##inst, &mtch6102_config_##inst, POST_KERNEL,             \
+                          MTCH6102_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(MTCH6102_DEFINE)
 
