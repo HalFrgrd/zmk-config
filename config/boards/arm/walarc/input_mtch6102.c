@@ -424,11 +424,14 @@ static void mtch6102_click_release_cb(struct k_work *work)
 }
 
 static struct k_spinlock g_trackpad_lock;
+static bool g_trackpad_present;
+static bool g_trackpad_suspended;
 static bool g_trackpad_touched;
 static uint16_t g_trackpad_x;
 static uint16_t g_trackpad_y;
 static uint16_t g_trackpad_max_x = 208U;
 static uint16_t g_trackpad_max_y = 528U;
+static int64_t g_trackpad_last_touch_ms = -100000LL;
 
 void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
                                      uint16_t *max_x, uint16_t *max_y)
@@ -439,6 +442,17 @@ void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
         *y = g_trackpad_y;
         *max_x = g_trackpad_max_x;
         *max_y = g_trackpad_max_y;
+    }
+}
+
+void walarc_trackpad_get_power_info(bool *present, bool *suspended, bool *touched,
+                                    int64_t *last_touch_ms)
+{
+    K_SPINLOCK(&g_trackpad_lock) {
+        *present = g_trackpad_present;
+        *suspended = g_trackpad_suspended;
+        *touched = g_trackpad_touched;
+        *last_touch_ms = g_trackpad_last_touch_ms;
     }
 }
 
@@ -597,6 +611,7 @@ static void mtch6102_work_cb(struct k_work *work)
             g_trackpad_x = ui_x;
             g_trackpad_y = ui_y;
             g_trackpad_touched = true;
+            g_trackpad_last_touch_ms = now_ms;
         }
     } else {
         K_SPINLOCK(&g_trackpad_lock) {
@@ -857,6 +872,10 @@ static void mtch6102_probe_cb(struct k_work *work)
     }
 
     data->present = true;
+    K_SPINLOCK(&g_trackpad_lock) {
+        g_trackpad_present = true;
+        g_trackpad_suspended = false;
+    }
 
     if (!data->cb_added) {
         gpio_init_callback(&data->int_gpio_cb, mtch6102_gpio_isr, BIT(cfg->int_gpio.pin));
@@ -914,6 +933,8 @@ static int mtch6102_pm_action(const struct device *dev, enum pm_device_action ac
 
         K_SPINLOCK(&g_trackpad_lock) {
             g_trackpad_touched = false;
+            g_trackpad_present = false;
+            g_trackpad_suspended = true;
         }
 
         /* Place controller into <500 nA Standby (MODE=0x00) before VPERIPH shuts off */
@@ -937,6 +958,9 @@ static int mtch6102_pm_action(const struct device *dev, enum pm_device_action ac
         mtch6102_configure_bus_gpios(cfg);
         data->suspended = false;
         data->probe_count = 0;
+        K_SPINLOCK(&g_trackpad_lock) {
+            g_trackpad_suspended = false;
+        }
         k_work_reschedule(&data->probe_work, K_MSEC(60));
         return 0;
 

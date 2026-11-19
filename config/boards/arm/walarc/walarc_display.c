@@ -11,6 +11,7 @@
 
 #include "walarc_pixelfonts.h"
 
+#include <zmk/activity.h>
 #include <zmk/battery.h>
 #include <zmk/display.h>
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
@@ -35,6 +36,14 @@ __attribute__((weak)) void walarc_trackpad_get_touch_state(bool *touched, uint16
     *y = 0;
     *max_x = 208;
     *max_y = 528;
+}
+
+__attribute__((weak)) void walarc_trackpad_get_power_info(bool *present, bool *suspended,
+                                                          bool *touched, int64_t *last_touch_ms) {
+    *present = false;
+    *suspended = false;
+    *touched = false;
+    *last_touch_ms = -100000LL;
 }
 
 #define TOUCH_CIRCLE_R 5
@@ -86,6 +95,7 @@ struct walarc_ui_state {
     bool touch_active;
     uint8_t touch_cx;
     uint8_t touch_cy;
+    char tp_state[16];
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     enum zmk_transport transport;
     int ble_profile_idx;
@@ -346,15 +356,14 @@ static void draw_layer_section(const struct walarc_ui_state *st) {
     lv_draw_rect_dsc_t fg_rect;
     init_rect_dsc(&fg_rect, COLOR_FG);
 
-#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
-    draw_pixelfont_centered(&pixelfont_11x5_thin, 0, PORTRAIT_W, 114, "LAYER", false);
+    /* Trackpad state line in place of the former LAYER / ROLE heading */
+    draw_pixelfont_centered(&pixelfont_11x5_thin, 0, PORTRAIT_W, 114, st->tp_state, false);
 
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     /* Badge at bottom for active layer name (y=131..152) */
     canvas_draw_rect(portrait_canvas, 2, 131, PORTRAIT_W - 4, 21, &fg_rect);
     draw_pixelfont_centered(&pixelfont_13x7_semibold, 2, PORTRAIT_W - 4, 135, st->layer_name, true);
 #else
-    draw_pixelfont_centered(&pixelfont_11x5_thin, 0, PORTRAIT_W, 114, "ROLE", false);
-
     canvas_draw_rect(portrait_canvas, 2, 131, PORTRAIT_W - 4, 21, &fg_rect);
     draw_pixelfont_centered(&pixelfont_13x7_semibold, 2, PORTRAIT_W - 4, 135, "RIGHT", true);
 #endif
@@ -400,7 +409,7 @@ static void render_portrait_screen(const struct walarc_ui_state *st, bool partia
         draw_connection_section(st);
         draw_hline(107, 4, PORTRAIT_W - 5, 1);
 
-        /* Section 3: Keymap Layer */
+        /* Section 3: Trackpad state + Keymap Layer / Role badge */
         draw_layer_section(st);
     }
 
@@ -552,10 +561,43 @@ static void update_smoothed_touch(struct walarc_ui_state *st) {
     st->touch_cy = g_smoother.disp_cy;
 }
 
+/* MTCH6102 IDLETIMEOUT (16 frames) cooldown window after lift-off */
+#define TP_COOLDOWN_MS   800
+#define TP_SLEEP_IDLE_MS 30000
+
+static void collect_trackpad_state_label(char *buf, size_t len) {
+    bool present = false;
+    bool suspended = false;
+    bool raw_touched = false;
+    int64_t last_touch_ms = -100000LL;
+    walarc_trackpad_get_power_info(&present, &suspended, &raw_touched, &last_touch_ms);
+
+    enum zmk_activity_state act = zmk_activity_get_state();
+    int64_t since_touch_ms = k_uptime_get() - last_touch_ms;
+
+    const char *label;
+    if (suspended || act == ZMK_ACTIVITY_SLEEP) {
+        label = "DEEP SLEEP";
+    } else if (!present) {
+        label = "PROBING";
+    } else if (raw_touched) {
+        label = "50Hz";
+    } else if (since_touch_ms <= TP_COOLDOWN_MS) {
+        label = "COOLDOWN";
+    } else if (act == ZMK_ACTIVITY_IDLE && since_touch_ms > TP_SLEEP_IDLE_MS) {
+        label = "SLEEP";
+    } else {
+        label = "20Hz";
+    }
+
+    snprintf(buf, len, "%s", label);
+}
+
 static void collect_ui_state(struct walarc_ui_state *st) {
     memset(st, 0, sizeof(*st));
 
     update_smoothed_touch(st);
+    collect_trackpad_state_label(st->tp_state, sizeof(st->tp_state));
 
     st->battery_pct = zmk_battery_state_of_charge();
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
