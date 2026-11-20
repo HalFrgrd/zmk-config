@@ -108,6 +108,14 @@ enum mtch6102_gesture_type {
     mtch6102_gesture_LeftSwipeAndHold  = 0x62,
 };
 
+/* Custom gesture events forwarded over zmk,input-split via INPUT_EV_MSC */
+enum walarc_trackpad_gesture_event {
+    WALARC_TP_EV_TOUCH_START = 1,
+    WALARC_TP_EV_TAP         = 2,
+    WALARC_TP_EV_SWIPE_RIGHT = 3,
+    WALARC_TP_EV_SWIPE_LEFT  = 4,
+};
+
 /* CMD Register Bits (0x04) */
 #define MTCH6102_CMD_NV               BIT(7)
 #define MTCH6102_CMD_DEF              BIT(6)
@@ -170,18 +178,25 @@ struct mtch6102_data {
     uint16_t touch_start_x;
     uint16_t touch_start_y;
     uint16_t touch_max_travel;
+    uint16_t touch_max_dx;
+    uint16_t touch_max_dy;
+    int16_t last_net_dx;
+    int16_t last_net_dy;
     int16_t rem_x;
     int16_t rem_y;
     uint32_t probe_count;
     int64_t last_pos_log_ms;
     int64_t touch_start_ms;
     int64_t last_tap_release_ms;
+    int64_t last_gesture_emit_ms;
     int64_t button_down_ms;
     uint8_t last_frame;
     bool has_frame;
     bool prev_touch;
     bool tap_armed;
     bool holding_button;
+    bool swipe_fired;
+    bool vertical_slide;
     bool present;
     bool cb_added;
     bool irq_configured;
@@ -483,16 +498,52 @@ static void mtch6102_work_cb(struct k_work *work)
     uint8_t frame = (pos.touch_state >> 4) & 0x0FU;
 
     int64_t now_ms = k_uptime_get();
+    bool was_prev_touch = data->prev_touch;
 
     if (pos.touched) {
         if (data->prev_touch) {
-            uint16_t dist_x = (pos.x > data->touch_start_x) ? (pos.x - data->touch_start_x)
-                                                            : (data->touch_start_x - pos.x);
-            uint16_t dist_y = (pos.y > data->touch_start_y) ? (pos.y - data->touch_start_y)
-                                                            : (data->touch_start_y - pos.y);
+            int16_t net_dx = (int16_t)pos.x - (int16_t)data->touch_start_x;
+            int16_t net_dy = (int16_t)pos.y - (int16_t)data->touch_start_y;
+            if (cfg->swap_xy) {
+                int16_t tmp = net_dx;
+                net_dx = net_dy;
+                net_dy = tmp;
+            }
+            if (cfg->invert_x) {
+                net_dx = -net_dx;
+            }
+            if (cfg->invert_y) {
+                net_dy = -net_dy;
+            }
+
+            uint16_t dist_x = (net_dx < 0) ? (uint16_t)(-net_dx) : (uint16_t)net_dx;
+            uint16_t dist_y = (net_dy < 0) ? (uint16_t)(-net_dy) : (uint16_t)net_dy;
+            data->last_net_dx = net_dx;
+            data->last_net_dy = net_dy;
+            if (dist_x > data->touch_max_dx) {
+                data->touch_max_dx = dist_x;
+            }
+            if (dist_y > data->touch_max_dy) {
+                data->touch_max_dy = dist_y;
+            }
             uint16_t travel = (dist_x > dist_y) ? dist_x : dist_y;
             if (travel > data->touch_max_travel) {
                 data->touch_max_travel = travel;
+            }
+
+            if (!cfg->scroll_only && !data->swipe_fired && !data->vertical_slide) {
+                if (data->touch_max_dy >= 64U && dist_y > dist_x) {
+                    data->vertical_slide = true;
+                } else if ((now_ms - data->touch_start_ms) <= 600 &&
+                           dist_x >= 64U && dist_x > dist_y &&
+                           data->touch_max_dy < 64U) {
+                    data->swipe_fired = true;
+                    data->last_gesture_emit_ms = now_ms;
+                    input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN,
+                                 (net_dx > 0) ? WALARC_TP_EV_SWIPE_RIGHT
+                                              : WALARC_TP_EV_SWIPE_LEFT,
+                                 true, K_NO_WAIT);
+                }
             }
 
             if (now_ms - data->last_pos_log_ms >= 100) {
@@ -544,10 +595,21 @@ static void mtch6102_work_cb(struct k_work *work)
             data->touch_start_x = pos.x;
             data->touch_start_y = pos.y;
             data->touch_max_travel = 0;
+            data->touch_max_dx = 0;
+            data->touch_max_dy = 0;
+            data->last_net_dx = 0;
+            data->last_net_dy = 0;
+            data->swipe_fired = false;
+            data->vertical_slide = false;
             data->touch_start_ms = now_ms;
             data->last_pos_log_ms = now_ms;
             data->rem_x = 0;
             data->rem_y = 0;
+
+            if (!cfg->scroll_only) {
+                input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, WALARC_TP_EV_TOUCH_START,
+                             true, K_NO_WAIT);
+            }
 
             /* Second touch within 350 ms of a completed first tap -> press & hold left mouse button */
             if (cfg->tap_to_click && !cfg->scroll_only && data->tap_armed &&
@@ -619,6 +681,7 @@ static void mtch6102_work_cb(struct k_work *work)
         }
         if (data->prev_touch) {
             LOG_INF("MTCH6102 touch released (state=0x%02x)", pos.touch_state);
+            bool was_holding = data->holding_button;
             if (data->holding_button) {
                 data->holding_button = false;
                 int64_t held_ms = now_ms - data->button_down_ms;
@@ -629,11 +692,33 @@ static void mtch6102_work_cb(struct k_work *work)
                 } else {
                     input_report_key(dev, INPUT_BTN_0, 0, true, K_NO_WAIT);
                 }
-            } else if (cfg->tap_to_click && !cfg->scroll_only) {
+            }
+
+            if (!cfg->scroll_only && !data->swipe_fired && !data->vertical_slide) {
                 int64_t touch_dur_ms = now_ms - data->touch_start_ms;
-                if (touch_dur_ms <= 280 && data->touch_max_travel <= 45) {
-                    data->tap_armed = true;
-                    data->last_tap_release_ms = now_ms;
+                uint16_t end_dx = (data->last_net_dx < 0) ? (uint16_t)(-data->last_net_dx)
+                                                          : (uint16_t)data->last_net_dx;
+                uint16_t end_dy = (data->last_net_dy < 0) ? (uint16_t)(-data->last_net_dy)
+                                                          : (uint16_t)data->last_net_dy;
+
+                if (touch_dur_ms <= 500 && end_dx >= 48U &&
+                    end_dx > (uint16_t)((end_dy * 5U) / 4U) &&
+                    data->touch_max_dy < 64U) {
+                    data->swipe_fired = true;
+                    data->last_gesture_emit_ms = now_ms;
+                    input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN,
+                                 (data->last_net_dx > 0) ? WALARC_TP_EV_SWIPE_RIGHT
+                                                         : WALARC_TP_EV_SWIPE_LEFT,
+                                 true, K_NO_WAIT);
+                } else if (cfg->tap_to_click && touch_dur_ms <= 280 &&
+                           data->touch_max_travel <= 45U) {
+                    if (!was_holding) {
+                        data->tap_armed = true;
+                        data->last_tap_release_ms = now_ms;
+                    }
+                    data->last_gesture_emit_ms = now_ms;
+                    input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, WALARC_TP_EV_TAP,
+                                 true, K_NO_WAIT);
                 }
             }
         }
@@ -643,10 +728,26 @@ static void mtch6102_work_cb(struct k_work *work)
         data->rem_y = 0;
     }
 
-    if (cfg->tap_to_click && !cfg->scroll_only && gesture_present &&
-        gesture_state == mtch6102_gesture_SingleClick && !data->holding_button && !pos.touched) {
-        data->tap_armed = true;
-        data->last_tap_release_ms = now_ms;
+    if (!cfg->scroll_only && gesture_present && !pos.touched && !was_prev_touch &&
+        (now_ms - data->last_gesture_emit_ms) > 200) {
+        if (cfg->tap_to_click && gesture_state == mtch6102_gesture_SingleClick &&
+            !data->holding_button) {
+            data->tap_armed = true;
+            data->last_tap_release_ms = now_ms;
+            data->last_gesture_emit_ms = now_ms;
+            input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, WALARC_TP_EV_TAP,
+                         true, K_NO_WAIT);
+        } else if (gesture_state == mtch6102_gesture_RightSwipe) {
+            data->last_gesture_emit_ms = now_ms;
+            input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN,
+                         cfg->invert_x ? WALARC_TP_EV_SWIPE_LEFT : WALARC_TP_EV_SWIPE_RIGHT,
+                         true, K_NO_WAIT);
+        } else if (gesture_state == mtch6102_gesture_LeftSwipe) {
+            data->last_gesture_emit_ms = now_ms;
+            input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN,
+                         cfg->invert_x ? WALARC_TP_EV_SWIPE_RIGHT : WALARC_TP_EV_SWIPE_LEFT,
+                         true, K_NO_WAIT);
+        }
     }
 
     /*
@@ -1032,12 +1133,25 @@ DT_INST_FOREACH_STATUS_OKAY(MTCH6102_DEFINE)
 
 #define WALARC_SECONDARY_LAYER 2
 
+static bool g_media_horiz_locked;
+static int16_t g_media_abs_x;
+static int16_t g_media_abs_y;
+static int16_t g_media_vol_rem;
+
+static void tap_consumer_key(uint32_t keycode)
+{
+    int64_t ts = k_uptime_get();
+    raise_zmk_keycode_state_changed_from_encoded(keycode, true, ts);
+    raise_zmk_keycode_state_changed_from_encoded(keycode, false, ts);
+}
+
 static int volume_slider_handle_event(const struct device *dev, struct input_event *event,
                                       uint32_t param1, uint32_t param2,
                                       struct zmk_input_processor_state *state)
 {
     ARG_UNUSED(dev);
     ARG_UNUSED(param2);
+    ARG_UNUSED(state);
 
     /* When SECONDARY layer (layer 2) is active, pass all events through as a normal trackpad */
     if (zmk_keymap_layer_active(WALARC_SECONDARY_LAYER)) {
@@ -1049,33 +1163,57 @@ static int volume_slider_handle_event(const struct device *dev, struct input_eve
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
-    if (event->type == INPUT_EV_REL && event->code == INPUT_REL_Y) {
-        int16_t div = (param1 > 0U) ? (int16_t)param1 : 48;
-        int16_t total = (int16_t)event->value;
-
-        if (state && state->remainder) {
-            total += *state->remainder;
+    if (event->type == INPUT_EV_MSC && event->code == INPUT_MSC_SCAN) {
+        switch (event->value) {
+        case WALARC_TP_EV_TOUCH_START:
+            g_media_horiz_locked = false;
+            g_media_abs_x = 0;
+            g_media_abs_y = 0;
+            g_media_vol_rem = 0;
+            break;
+        case WALARC_TP_EV_TAP:
+            tap_consumer_key(C_PP);
+            break;
+        case WALARC_TP_EV_SWIPE_RIGHT:
+            g_media_horiz_locked = true;
+            g_media_vol_rem = 0;
+            tap_consumer_key(C_NEXT);
+            break;
+        case WALARC_TP_EV_SWIPE_LEFT:
+            g_media_horiz_locked = true;
+            g_media_vol_rem = 0;
+            tap_consumer_key(C_PREV);
+            break;
+        default:
+            break;
         }
-
-        int16_t steps = total / div;
-
-        if (state && state->remainder) {
-            *state->remainder = total - (steps * div);
+    } else if (event->type == INPUT_EV_REL && event->code == INPUT_REL_X) {
+        int16_t ax = (event->value < 0) ? (int16_t)(-event->value) : (int16_t)event->value;
+        g_media_abs_x += ax;
+        if (!g_media_horiz_locked && g_media_abs_x >= 16 && g_media_abs_x > g_media_abs_y) {
+            g_media_horiz_locked = true;
+            g_media_vol_rem = 0;
         }
+    } else if (event->type == INPUT_EV_REL && event->code == INPUT_REL_Y) {
+        int16_t ay = (event->value < 0) ? (int16_t)(-event->value) : (int16_t)event->value;
+        g_media_abs_y += ay;
 
-        if (steps < 0) {
-            int16_t count = (-steps > 3) ? 3 : -steps;
-            for (int16_t i = 0; i < count; i++) {
-                int64_t ts = k_uptime_get();
-                raise_zmk_keycode_state_changed_from_encoded(C_VOL_UP, true, ts);
-                raise_zmk_keycode_state_changed_from_encoded(C_VOL_UP, false, ts);
-            }
-        } else if (steps > 0) {
-            int16_t count = (steps > 3) ? 3 : steps;
-            for (int16_t i = 0; i < count; i++) {
-                int64_t ts = k_uptime_get();
-                raise_zmk_keycode_state_changed_from_encoded(C_VOL_DN, true, ts);
-                raise_zmk_keycode_state_changed_from_encoded(C_VOL_DN, false, ts);
+        if (!g_media_horiz_locked) {
+            int16_t div = (param1 > 0U) ? (int16_t)param1 : 48;
+            int16_t total = (int16_t)event->value + g_media_vol_rem;
+            int16_t steps = total / div;
+            g_media_vol_rem = total - (steps * div);
+
+            if (steps < 0) {
+                int16_t count = (-steps > 3) ? 3 : -steps;
+                for (int16_t i = 0; i < count; i++) {
+                    tap_consumer_key(C_VOL_UP);
+                }
+            } else if (steps > 0) {
+                int16_t count = (steps > 3) ? 3 : steps;
+                for (int16_t i = 0; i < count; i++) {
+                    tap_consumer_key(C_VOL_DN);
+                }
             }
         }
     }
