@@ -10,6 +10,7 @@
 #include <lvgl.h>
 
 #include "walarc_pixelfonts.h"
+#include "walarc_tetris.h"
 
 #include <zmk/activity.h>
 #include <zmk/battery.h>
@@ -104,6 +105,7 @@ struct walarc_ui_state {
     bool usb_ready;
     uint8_t layer_idx;
     char layer_name[16];
+    struct walarc_tetris_view tetris;
 #else
     bool periph_connected;
 #endif
@@ -393,10 +395,122 @@ static void draw_touch_circle(int cx, int cy) {
     }
 }
 
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+static void fill_pbuf_rect(uint8_t *buf, uint32_t stride, int x, int y, int w, int h, uint8_t val) {
+    for (int dy = 0; dy < h; dy++) {
+        int py = y + dy;
+        if (py < 0 || py >= PORTRAIT_H) {
+            continue;
+        }
+        for (int dx = 0; dx < w; dx++) {
+            int px = x + dx;
+            if (px >= 0 && px < PORTRAIT_W) {
+                buf[py * stride + px] = val;
+            }
+        }
+    }
+}
+
+static void draw_tet_cell(uint8_t *buf, uint32_t stride, int c, int r, uint8_t fg, uint8_t bg,
+                          bool ghost) {
+    if (c < 0 || c >= 10 || r < 0 || r >= 20) {
+        return;
+    }
+    int bx = 4 + c * 6;
+    int by = 36 + r * 6;
+    if (ghost) {
+        for (int i = 0; i < 5; i++) {
+            buf[by * stride + bx + i] = fg;
+            buf[(by + 4) * stride + bx + i] = fg;
+            buf[(by + i) * stride + bx] = fg;
+            buf[(by + i) * stride + bx + 4] = fg;
+        }
+    } else {
+        fill_pbuf_rect(buf, stride, bx, by, 5, 5, fg);
+        buf[(by + 2) * stride + bx + 2] = bg;
+    }
+}
+
+static void draw_tetris_screen(const struct walarc_tetris_view *t) {
+    uint8_t *buf = lv_canvas_get_draw_buf(portrait_canvas)->data;
+    const uint32_t stride = lv_draw_buf_width_to_stride(PORTRAIT_W, CANVAS_COLOR_FORMAT);
+    const uint8_t bg = buf[0];
+    const uint8_t fg = bg ^ 0xFFU;
+
+    char txt[12];
+    snprintf(txt, sizeof(txt), "%u", (unsigned)t->score);
+    draw_pixelfont_centered(&pixelfont_11x5_thin, 2, 42, 4, txt, false);
+    snprintf(txt, sizeof(txt), "LV%u", (unsigned)t->level);
+    draw_pixelfont_centered(&pixelfont_11x5_thin, 2, 42, 19, txt, false);
+
+    /* Next piece preview box (x=46..65, y=5..24) */
+    fill_pbuf_rect(buf, stride, 46, 5, 20, 20, fg);
+    fill_pbuf_rect(buf, stride, 47, 6, 18, 18, bg);
+    uint16_t nm = walarc_tetris_piece_mask(t->next_piece, 0);
+    int nx = (t->next_piece <= 1U) ? 48 : 50;
+    int ny = (t->next_piece == 0U) ? 9 : 11;
+    for (int r = 0; r < 4; r++) {
+        for (int c = 0; c < 4; c++) {
+            if (nm & (0x8000U >> (r * 4 + c))) {
+                fill_pbuf_rect(buf, stride, nx + c * 4, ny + r * 4, 3, 3, fg);
+            }
+        }
+    }
+
+    /* 10x20 Well border: interior is x=4..63 (60px), y=36..155 (120px) */
+    fill_pbuf_rect(buf, stride, 2, 35, 64, 1, fg);
+    fill_pbuf_rect(buf, stride, 2, 35, 2, 123, fg);
+    fill_pbuf_rect(buf, stride, 64, 35, 2, 123, fg);
+    fill_pbuf_rect(buf, stride, 2, 156, 64, 2, fg);
+
+    for (int r = 0; r < 20; r++) {
+        uint16_t row = t->rows[r];
+        for (int c = 0; c < 10; c++) {
+            if (row & (1U << c)) {
+                draw_tet_cell(buf, stride, c, r, fg, bg, false);
+            }
+        }
+    }
+
+    if (!t->game_over) {
+        uint16_t pm = walarc_tetris_piece_mask(t->piece, t->rot);
+        if (t->ghost_y > t->py) {
+            for (int r = 0; r < 4; r++) {
+                for (int c = 0; c < 4; c++) {
+                    if (pm & (0x8000U >> (r * 4 + c))) {
+                        draw_tet_cell(buf, stride, t->px + c, t->ghost_y + r, fg, bg, true);
+                    }
+                }
+            }
+        }
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 4; c++) {
+                if (pm & (0x8000U >> (r * 4 + c))) {
+                    draw_tet_cell(buf, stride, t->px + c, t->py + r, fg, bg, false);
+                }
+            }
+        }
+    } else {
+        fill_pbuf_rect(buf, stride, 6, 75, 56, 42, fg);
+        fill_pbuf_rect(buf, stride, 8, 77, 52, 38, bg);
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 8, 52, 82, "OVER", false);
+        draw_pixelfont_centered(&pixelfont_11x5_thin, 8, 52, 100, "ENTER", false);
+    }
+}
+#endif
+
 static void render_portrait_screen(const struct walarc_ui_state *st, bool partial_touch,
                                    uint8_t prev_cx) {
     /* Fill entire portrait canvas with background */
     lv_canvas_fill_bg(portrait_canvas, COLOR_BG, LV_OPA_COVER);
+
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    if (st->tetris.active) {
+        draw_tetris_screen(&st->tetris);
+        flush_portrait_to_screen(false, 0, 0);
+        return;
+    }
+#endif
 
     if (st->touch_active) {
         draw_touch_circle(st->touch_cx, st->touch_cy);
@@ -595,6 +709,13 @@ static void collect_trackpad_state_label(char *buf, size_t len) {
 
 static void collect_ui_state(struct walarc_ui_state *st) {
     memset(st, 0, sizeof(*st));
+
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    walarc_tetris_tick_and_view(&st->tetris);
+    if (st->tetris.active) {
+        return;
+    }
+#endif
 
     update_smoothed_touch(st);
     collect_trackpad_state_label(st->tp_state, sizeof(st->tp_state));

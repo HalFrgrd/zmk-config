@@ -1,0 +1,8 @@
+# Copyright (c) 2026 The ZMK Contributors
+# SPDX-License-Identifier: MIT
+
+description: Internal MCU Tetris game control behavior (consumes keys locally without HID output)
+
+compatible: "walarc,behavior-tetris"
+
+include: one_param.yaml

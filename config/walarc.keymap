@@ -15,6 +15,16 @@
 #define SECONDARY     2
 #define ADJUST        3
 #define SETTINGS      4
+#define TETRIS        5
+
+#define TET_START     0
+#define TET_EXIT      1
+#define TET_LEFT      2
+#define TET_RIGHT     3
+#define TET_DOWN      4
+#define TET_RCW       5
+#define TET_RCCW      6
+#define TET_DROP      7
 
 #define COMBO_PRIOR_IDLE 200
 #define COMBO_TIME       35
@@ -102,6 +112,11 @@
             ignore-modifiers;
             lazy;
         };
+
+        tet: behavior_tetris {
+            compatible = "walarc,behavior-tetris";
+            #binding-cells = <1>;
+        };
     };
 
     combos {
@@ -112,6 +127,7 @@
             key-positions = <12 13>; // E and R
             bindings = <&kp ESC>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+            layers = <0 1 2 3 4>;
         };
 
         combo_r_and_t {
@@ -119,6 +135,7 @@
             key-positions = <13 14>; // R and T
             bindings = <&kp LBRC>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+            layers = <0 1 2 3 4>;
         };
 
         combo_d_and_f {
@@ -143,6 +160,7 @@
             key-positions = <21 22>; // S and D
             bindings = <&kp DEL>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+            layers = <0 1 2 3 4>;
         };
 
         combo_h_and_j {
@@ -150,6 +168,7 @@
             key-positions = <25 26>; // H and J
             bindings = <&kp RBKT>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+            layers = <0 1 2 3 4>;
         };
 
         combo_y_and_u {
@@ -157,6 +176,7 @@
             key-positions = <15 16>; // Y and U
             bindings = <&kp RBRC>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+            layers = <0 1 2 3 4>;
         };
 
         combo_j_and_k {
@@ -180,6 +200,7 @@
             key-positions = <38 39>; // DOT and FSLH (bottom right two on rhs)
             bindings = <&mo SETTINGS>;
             require-prior-idle-ms = <COMBO_PRIOR_IDLE>;
+            layers = <0 1 2 3 4>;
         };
     };
 
@@ -227,7 +248,7 @@
             bindings = <
                 /* Left Hand */                                                                   /* Right Hand */
                 &kp F2       &kp F3         &kp F4         &kp F5          &kp F6                     &kp F7       &kp F8     &kp F9       &kp F10   &kp F11
-                &kp F1       &trans         &mmv MOVE_UP   &trans          &trans                     &trans       &mkp LCLK  &mkp MCLK    &mkp RCLK &kp F12
+                &kp F1       &trans         &mmv MOVE_UP   &trans          &tet TET_START             &trans       &mkp LCLK  &mkp MCLK    &mkp RCLK &kp F12
                 &trans       &mmv MOVE_LEFT &mmv MOVE_DOWN &mmv MOVE_RIGHT &trans                     &kp HOME     &kp PG_DN  &kp PG_UP    &kp END   &trans
                 &trans       &msc SCRL_LEFT &msc SCRL_UP   &msc SCRL_DOWN  &msc SCRL_RIGHT            &trans       &kp C_VOL_DN       &kp C_VOL_UP       &trans    &trans
                                                      &trans       &trans                          &trans       &trans
@@ -243,6 +264,18 @@
                 &bootloader  &sys_reset &ext_power EP_ON &ext_power EP_TOG &trans                 &trans       &trans     &trans       &sys_reset  &bootloader
                 &trans       &trans     &trans       &trans       &trans                          &trans       &trans     &trans       &trans      &trans
                                                      &trans       &trans                          &trans       &trans
+            >;
+        };
+
+        tetris_layer {
+            display-name = "tetris";
+            bindings = <
+                /* Left Hand */                                                                   /* Right Hand */
+                &tet TET_EXIT &none         &none         &none          &none                        &none         &none         &none        &none          &tet TET_EXIT
+                &tet TET_EXIT &tet TET_RCCW &tet TET_RCW  &tet TET_RCW   &none                        &none         &tet TET_RCCW &tet TET_RCW &none          &none
+                &none         &tet TET_LEFT &tet TET_DOWN &tet TET_RIGHT &none                        &tet TET_LEFT &tet TET_DOWN &tet TET_RCW &tet TET_RIGHT &tet TET_DROP
+                &none         &none         &none         &none          &none                        &none         &none         &none        &none          &none
+                                                          &none          &tet TET_DROP                &tet TET_RCCW &none
             >;
         };
     };

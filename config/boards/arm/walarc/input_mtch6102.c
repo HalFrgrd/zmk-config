@@ -23,6 +23,11 @@
 #include <drivers/ext_power.h>
 #include <string.h>
 
+#include "walarc_tetris.h"
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+#include <zmk/keymap.h>
+#endif
+
 LOG_MODULE_REGISTER(mtch6102, LOG_LEVEL_INF);
 
 /* Core RAM Registers (0x00..0x06) */
@@ -581,7 +586,11 @@ static void mtch6102_work_cb(struct k_work *work)
                 data->rem_y = total_y - (rel_y * div);
 
                 if (cfg->scroll_only) {
-                    if (rel_y != 0) {
+                    bool suppress = false;
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+                    suppress = zmk_keymap_layer_active(WALARC_TETRIS_LAYER);
+#endif
+                    if (rel_y != 0 && !suppress) {
                         input_report_rel(dev, INPUT_REL_WHEEL, -rel_y, true, K_NO_WAIT);
                     }
                 } else if (rel_x != 0 || rel_y != 0) {
@@ -1153,13 +1162,22 @@ static int volume_slider_handle_event(const struct device *dev, struct input_eve
     ARG_UNUSED(param2);
     ARG_UNUSED(state);
 
-    /* When SECONDARY layer (layer 2) is active, pass all events through as a normal trackpad */
-    if (zmk_keymap_layer_active(WALARC_SECONDARY_LAYER)) {
+    /* Always allow button release events through so a drag never gets stuck if layer 2 is released first */
+    if (event->type == INPUT_EV_KEY && event->value == 0) {
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
-    /* Always allow button release events through so a drag never gets stuck if layer 2 is released first */
-    if (event->type == INPUT_EV_KEY && event->value == 0) {
+    /* Swallow all right-trackpad events silently while Tetris mode is active */
+    if (zmk_keymap_layer_active(WALARC_TETRIS_LAYER)) {
+        event->value = 0;
+        event->type = 0;
+        event->code = 0;
+        event->sync = false;
+        return ZMK_INPUT_PROC_STOP;
+    }
+
+    /* When SECONDARY layer (layer 2) is active, pass all events through as a normal trackpad */
+    if (zmk_keymap_layer_active(WALARC_SECONDARY_LAYER)) {
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
