@@ -19,6 +19,12 @@
 #include <zmk/usb.h>
 #endif
 
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/hci.h>
+#include <zephyr/sys/byteorder.h>
+#endif
+
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
 #include <zmk/ble.h>
 #include <zmk/endpoints.h>
@@ -101,18 +107,20 @@ struct walarc_ui_state {
     uint8_t touch_cx;
     uint8_t touch_cy;
     char tp_state[16];
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+    bool split_linked;
+    bool split_rssi_valid;
+    int8_t split_rssi;
+#endif
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     enum zmk_transport transport;
     int ble_profile_idx;
     bool ble_connected;
     bool ble_open;
-    bool split_linked;
     bool usb_ready;
     uint8_t layer_idx;
     char layer_name[16];
     struct walarc_tetris_view tetris;
-#else
-    bool periph_connected;
 #endif
 };
 
@@ -330,27 +338,24 @@ static void draw_connection_section(const struct walarc_ui_state *st) {
         snprintf(ble_title, sizeof(ble_title), "BT%d %s", st->ble_profile_idx + 1, state_str);
         draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 60, ble_title, false);
     }
-
-#if IS_ENABLED(CONFIG_ZMK_SPLIT)
-    /* Split peripheral link status badge at y=80..99 */
-    canvas_draw_rect(portrait_canvas, 4, 80, PORTRAIT_W - 8, 19, &fg_rect);
-    if (st->split_linked) {
-        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "LINKED", true);
-    } else {
-        canvas_draw_rect(portrait_canvas, 5, 81, PORTRAIT_W - 10, 17, &bg_rect);
-        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "UNLINK", false);
-    }
-#endif
 #else
     draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 60, "SPLIT", false);
+#endif
 
-    /* Status badge at y=80..99 */
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+    /* Split link RSSI badge at y=80..99 */
     canvas_draw_rect(portrait_canvas, 4, 80, PORTRAIT_W - 8, 19, &fg_rect);
-    if (st->periph_connected) {
-        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "LINKED", true);
+    if (st->split_linked) {
+        char rssi_buf[12];
+        if (st->split_rssi_valid) {
+            snprintf(rssi_buf, sizeof(rssi_buf), "%ddBm", (int)st->split_rssi);
+        } else {
+            snprintf(rssi_buf, sizeof(rssi_buf), "--dBm");
+        }
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, rssi_buf, true);
     } else {
         canvas_draw_rect(portrait_canvas, 5, 81, PORTRAIT_W - 10, 17, &bg_rect);
-        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "SEARCH", false);
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "NO CONN", false);
     }
 #endif
 }
@@ -708,6 +713,92 @@ static void collect_trackpad_state_label(char *buf, size_t len) {
     snprintf(buf, len, "%s", label);
 }
 
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+#define SPLIT_RSSI_POLL_MS 2000
+
+struct split_rssi_ctx {
+    uint8_t target_role;
+    uint16_t handle;
+    bool found;
+};
+
+static void find_split_conn_cb(struct bt_conn *conn, void *user_data) {
+    struct split_rssi_ctx *ctx = user_data;
+    if (ctx->found) {
+        return;
+    }
+    struct bt_conn_info info;
+    if (bt_conn_get_info(conn, &info) == 0 && info.state == BT_CONN_STATE_CONNECTED &&
+        info.role == ctx->target_role && bt_hci_get_conn_handle(conn, &ctx->handle) == 0) {
+        ctx->found = true;
+    }
+}
+
+static bool read_split_ble_rssi(int8_t *rssi_out) {
+    struct split_rssi_ctx ctx = {
+        .target_role = IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL) ? BT_CONN_ROLE_CENTRAL
+                                                                 : BT_CONN_ROLE_PERIPHERAL,
+        .handle = 0,
+        .found = false,
+    };
+    bt_conn_foreach(BT_CONN_TYPE_LE, find_split_conn_cb, &ctx);
+    if (!ctx.found) {
+        return false;
+    }
+
+    struct net_buf *buf =
+        bt_hci_cmd_create(BT_HCI_OP_READ_RSSI, sizeof(struct bt_hci_cp_read_rssi));
+    if (!buf) {
+        return false;
+    }
+    struct bt_hci_cp_read_rssi *cp = net_buf_add(buf, sizeof(*cp));
+    cp->handle = sys_cpu_to_le16(ctx.handle);
+
+    struct net_buf *rsp = NULL;
+    int err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_RSSI, buf, &rsp);
+    if (err != 0 || rsp == NULL) {
+        if (rsp != NULL) {
+            net_buf_unref(rsp);
+        }
+        return false;
+    }
+
+    struct bt_hci_rp_read_rssi *rp = (struct bt_hci_rp_read_rssi *)rsp->data;
+    bool ok = (rp->status == 0 && rp->rssi != 127);
+    if (ok) {
+        *rssi_out = rp->rssi;
+    }
+    net_buf_unref(rsp);
+    return ok;
+}
+
+static void update_split_rssi(struct walarc_ui_state *st) {
+    static int64_t last_poll_ms = -SPLIT_RSSI_POLL_MS;
+    static bool cached_valid = false;
+    static int8_t cached_rssi = 0;
+
+    if (!st->split_linked) {
+        cached_valid = false;
+        last_poll_ms = -SPLIT_RSSI_POLL_MS;
+        return;
+    }
+
+    int64_t now = k_uptime_get();
+    int64_t interval = cached_valid ? SPLIT_RSSI_POLL_MS : 200;
+    if ((now - last_poll_ms) >= interval) {
+        last_poll_ms = now;
+        int8_t val = 0;
+        if (read_split_ble_rssi(&val)) {
+            cached_rssi = val;
+            cached_valid = true;
+        }
+    }
+
+    st->split_rssi_valid = cached_valid;
+    st->split_rssi = cached_rssi;
+}
+#endif
+
 static void collect_ui_state(struct walarc_ui_state *st) {
     memset(st, 0, sizeof(*st));
 
@@ -762,7 +853,11 @@ static void collect_ui_state(struct walarc_ui_state *st) {
         snprintf(st->layer_name, sizeof(st->layer_name), "L%u", st->layer_idx);
     }
 #else
-    st->periph_connected = zmk_split_bt_peripheral_is_connected();
+    st->split_linked = zmk_split_bt_peripheral_is_connected();
+#endif
+
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+    update_split_rssi(st);
 #endif
 }
 
