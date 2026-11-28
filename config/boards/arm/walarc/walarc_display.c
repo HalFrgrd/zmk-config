@@ -24,6 +24,10 @@
 #include <zmk/endpoints.h>
 #include <zmk/endpoints_types.h>
 #include <zmk/keymap.h>
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+#include <zephyr/sys/iterable_sections.h>
+#include <zmk/split/transport/central.h>
+#endif
 #else
 #include <zmk/split/bluetooth/peripheral.h>
 #endif
@@ -102,6 +106,7 @@ struct walarc_ui_state {
     int ble_profile_idx;
     bool ble_connected;
     bool ble_open;
+    bool split_linked;
     bool usb_ready;
     uint8_t layer_idx;
     char layer_name[16];
@@ -318,28 +323,24 @@ static void draw_connection_section(const struct walarc_ui_state *st) {
 
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     if (st->transport == ZMK_TRANSPORT_USB) {
-        draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 61, "USB", false);
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 60, "USB", false);
     } else {
-        char ble_title[16];
+        char ble_title[24];
         const char *state_str = st->ble_connected ? "OK" : (st->ble_open ? "ADV" : "DISC");
         snprintf(ble_title, sizeof(ble_title), "BT%d %s", st->ble_profile_idx + 1, state_str);
-        draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 61, ble_title, false);
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 60, ble_title, false);
     }
 
-    /* Draw 5 BLE profile indicator boxes across x=5..63, y=83..99 (each 10x17, 2px gap) */
-    for (int i = 0; i < 5; i++) {
-        int px = 5 + i * 12;
-        int py = 82;
-        bool active = (i == st->ble_profile_idx);
-
-        canvas_draw_rect(portrait_canvas, px, py, 10, 17, &fg_rect);
-        if (!active) {
-            canvas_draw_rect(portrait_canvas, px + 1, py + 1, 8, 15, &bg_rect);
-        }
-
-        char num_str[2] = {(char)('1' + i), '\0'};
-        draw_pixelfont_centered(&pixelfont_11x5_thin, px, 10, py + 3, num_str, active);
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+    /* Split peripheral link status badge at y=80..99 */
+    canvas_draw_rect(portrait_canvas, 4, 80, PORTRAIT_W - 8, 19, &fg_rect);
+    if (st->split_linked) {
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "LINKED", true);
+    } else {
+        canvas_draw_rect(portrait_canvas, 5, 81, PORTRAIT_W - 10, 17, &bg_rect);
+        draw_pixelfont_centered(&pixelfont_13x7_semibold, 4, PORTRAIT_W - 8, 83, "UNLINK", false);
     }
+#endif
 #else
     draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 60, "SPLIT", false);
 
@@ -731,6 +732,16 @@ static void collect_ui_state(struct walarc_ui_state *st) {
     st->ble_profile_idx = zmk_ble_active_profile_index();
     st->ble_connected = zmk_ble_active_profile_is_connected();
     st->ble_open = zmk_ble_active_profile_is_open();
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+    STRUCT_SECTION_FOREACH(zmk_split_transport_central, t) {
+        if (t->api->get_status &&
+            t->api->get_status().connections !=
+                ZMK_SPLIT_TRANSPORT_CONNECTIONS_STATUS_DISCONNECTED) {
+            st->split_linked = true;
+            break;
+        }
+    }
+#endif
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
     st->usb_ready = zmk_usb_is_hid_ready();
 #endif
