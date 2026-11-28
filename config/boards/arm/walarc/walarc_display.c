@@ -874,7 +874,7 @@ static void walarc_set_folded_sleep(bool sleep, bool sync_peer) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
     if (sync_peer) {
         struct zmk_behavior_binding binding = {
-            .behavior_dev = "walarc_fold",
+            .behavior_dev = "w_fold",
             .param1 = sleep ? 1U : 0U,
         };
         struct zmk_behavior_binding_event ev = {.position = 0, .timestamp = now};
@@ -897,7 +897,7 @@ static const struct behavior_driver_api fold_behavior_api = {
     .binding_pressed = fold_behavior_pressed,
 };
 
-DEVICE_DEFINE(walarc_fold_dev, "walarc_fold", NULL, NULL, NULL, NULL, POST_KERNEL,
+DEVICE_DEFINE(walarc_fold_dev, "w_fold", NULL, NULL, NULL, NULL, POST_KERNEL,
               CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &fold_behavior_api);
 
 static const STRUCT_SECTION_ITERABLE(zmk_behavior_ref, zmk_behavior_walarc_fold) = {
