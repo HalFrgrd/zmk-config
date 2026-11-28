@@ -15,6 +15,11 @@
 #include <zmk/activity.h>
 #include <zmk/battery.h>
 #include <zmk/display.h>
+#include <zmk/event_manager.h>
+#include <zmk/events/position_state_changed.h>
+#include <drivers/behavior.h>
+#include <zmk/behavior.h>
+#include <zephyr/sys/iterable_sections.h>
 #if IS_ENABLED(CONFIG_USB_DEVICE_STACK)
 #include <zmk/usb.h>
 #endif
@@ -31,14 +36,24 @@
 #include <zmk/endpoints_types.h>
 #include <zmk/keymap.h>
 #if IS_ENABLED(CONFIG_ZMK_SPLIT)
-#include <zephyr/sys/iterable_sections.h>
+#include <zmk/split/central.h>
 #include <zmk/split/transport/central.h>
 #endif
 #else
 #include <zmk/split/bluetooth/peripheral.h>
 #endif
 
+#define WALARC_FOLD_SLEEP_LAYER 6
+#define FOLD_RSSI_SLEEP_DBM     (-28)
+#define FOLD_RSSI_REARM_DBM     (-32)
+#define FOLD_SETTLE_GUARD_MS    1500
+#define FOLD_WAKE_COOLDOWN_MS   15000
+
 lv_obj_t *zmk_display_status_screen(void);
+
+__attribute__((weak)) void walarc_trackpad_set_folded_sleep(bool sleep) {
+    ARG_UNUSED(sleep);
+}
 
 __attribute__((weak)) void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
                                                            uint16_t *max_x, uint16_t *max_y) {
@@ -101,6 +116,7 @@ static lv_obj_t *portrait_canvas;
 static lv_obj_t *screen_canvas;
 
 struct walarc_ui_state {
+    bool fold_sleeping;
     uint8_t battery_pct;
     bool usb_powered;
     bool touch_active;
@@ -505,10 +521,39 @@ static void draw_tetris_screen(const struct walarc_tetris_view *t) {
 }
 #endif
 
+static void draw_folded_sleep_screen(void) {
+    uint8_t *buf = lv_canvas_get_draw_buf(portrait_canvas)->data;
+    const uint32_t stride = lv_draw_buf_width_to_stride(PORTRAIT_W, CANVAS_COLOR_FORMAT);
+    const uint8_t fg = buf[0] ^ 0xFFU;
+
+    /* Crescent moon icon: outer circle R=20 at (36, 48) minus inner circle R=17 at (45, 41) */
+    for (int py = 26; py <= 70; py++) {
+        for (int px = 14; px <= 58; px++) {
+            int dx1 = px - 36;
+            int dy1 = py - 48;
+            int dx2 = px - 45;
+            int dy2 = py - 41;
+            if ((dx1 * dx1 + dy1 * dy1) <= 400 && (dx2 * dx2 + dy2 * dy2) > 289) {
+                buf[py * stride + px] = fg;
+            }
+        }
+    }
+
+    draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 88, "PRESS", false);
+    draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 107, "ANY KEY", false);
+    draw_pixelfont_centered(&pixelfont_13x7_semibold, 0, PORTRAIT_W, 126, "TO WAKE", false);
+}
+
 static void render_portrait_screen(const struct walarc_ui_state *st, bool partial_touch,
                                    uint8_t prev_cx) {
     /* Fill entire portrait canvas with background */
     lv_canvas_fill_bg(portrait_canvas, COLOR_BG, LV_OPA_COVER);
+
+    if (st->fold_sleeping) {
+        draw_folded_sleep_screen();
+        flush_portrait_to_screen(false, 0, 0);
+        return;
+    }
 
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     if (st->tetris.active) {
@@ -799,8 +844,86 @@ static void update_split_rssi(struct walarc_ui_state *st) {
 }
 #endif
 
+static bool g_fold_sleeping;
+static bool g_fold_rearmed = true;
+static int64_t g_fold_entered_ms;
+static int64_t g_fold_cooldown_until_ms;
+
+static void walarc_set_folded_sleep(bool sleep, bool sync_peer) {
+    if (g_fold_sleeping == sleep) {
+        return;
+    }
+
+    int64_t now = k_uptime_get();
+    g_fold_sleeping = sleep;
+    if (sleep) {
+        g_fold_entered_ms = now;
+    } else {
+        g_fold_rearmed = false;
+        g_fold_cooldown_until_ms = now + FOLD_WAKE_COOLDOWN_MS;
+    }
+
+    walarc_trackpad_set_folded_sleep(sleep);
+
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    if (sleep) {
+        zmk_keymap_layer_activate(WALARC_FOLD_SLEEP_LAYER, false);
+    } else {
+        zmk_keymap_layer_deactivate(WALARC_FOLD_SLEEP_LAYER, false);
+    }
+#if IS_ENABLED(CONFIG_ZMK_SPLIT)
+    if (sync_peer) {
+        struct zmk_behavior_binding binding = {
+            .behavior_dev = "walarc_fold",
+            .param1 = sleep ? 1U : 0U,
+        };
+        struct zmk_behavior_binding_event ev = {.position = 0, .timestamp = now};
+        (void)zmk_split_central_invoke_behavior(0, &binding, ev, true);
+    }
+#endif
+#else
+    ARG_UNUSED(sync_peer);
+#endif
+}
+
+static int fold_behavior_pressed(struct zmk_behavior_binding *binding,
+                                 struct zmk_behavior_binding_event event) {
+    ARG_UNUSED(event);
+    walarc_set_folded_sleep(binding->param1 != 0U, false);
+    return ZMK_BEHAVIOR_OPAQUE;
+}
+
+static const struct behavior_driver_api fold_behavior_api = {
+    .binding_pressed = fold_behavior_pressed,
+};
+
+DEVICE_DEFINE(walarc_fold_dev, "walarc_fold", NULL, NULL, NULL, NULL, POST_KERNEL,
+              CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &fold_behavior_api);
+
+static const STRUCT_SECTION_ITERABLE(zmk_behavior_ref, zmk_behavior_walarc_fold) = {
+    .device = DEVICE_GET(walarc_fold_dev),
+};
+
+static int fold_wake_listener(const zmk_event_t *eh) {
+    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
+    if (ev != NULL && ev->state && g_fold_sleeping) {
+        if ((k_uptime_get() - g_fold_entered_ms) >= FOLD_SETTLE_GUARD_MS) {
+            walarc_set_folded_sleep(false, true);
+        }
+    }
+    return ZMK_EV_EVENT_BUBBLE;
+}
+
+ZMK_LISTENER(walarc_fold_wake, fold_wake_listener);
+ZMK_SUBSCRIPTION(walarc_fold_wake, zmk_position_state_changed);
+
 static void collect_ui_state(struct walarc_ui_state *st) {
     memset(st, 0, sizeof(*st));
+
+    if (g_fold_sleeping) {
+        st->fold_sleeping = true;
+        return;
+    }
 
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     walarc_tetris_tick_and_view(&st->tetris);
@@ -858,6 +981,22 @@ static void collect_ui_state(struct walarc_ui_state *st) {
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
     update_split_rssi(st);
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT) || IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    if (st->split_linked && st->split_rssi_valid) {
+        int64_t now = k_uptime_get();
+        if (!g_fold_rearmed &&
+            (st->split_rssi <= FOLD_RSSI_REARM_DBM || now >= g_fold_cooldown_until_ms)) {
+            g_fold_rearmed = true;
+        }
+        if (g_fold_rearmed && now >= g_fold_cooldown_until_ms &&
+            st->split_rssi > FOLD_RSSI_SLEEP_DBM) {
+            walarc_set_folded_sleep(true, true);
+            memset(st, 0, sizeof(*st));
+            st->fold_sleeping = true;
+            return;
+        }
+    }
+#endif
 #endif
 }
 

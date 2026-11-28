@@ -16,6 +16,7 @@
 #define ADJUST        3
 #define SETTINGS      4
 #define TETRIS        5
+#define FOLD_SLEEP    6
 
 #define TET_START     0
 #define TET_EXIT      1
@@ -276,6 +277,18 @@
                 &none         &tet TET_LEFT &tet TET_DOWN &tet TET_RIGHT &none                        &tet TET_LEFT &tet TET_DOWN &tet TET_RCW &tet TET_RIGHT &tet TET_DROP
                 &none         &none         &none         &none          &none                        &none         &none         &none        &none          &none
                                                           &none          &tet TET_DROP                &tet TET_RCCW &none
+            >;
+        };
+
+        fold_sleep_layer {
+            display-name = "sleep";
+            bindings = <
+                /* Left Hand */                                                                   /* Right Hand */
+                &none &none &none &none &none                                                     &none &none &none &none &none
+                &none &none &none &none &none                                                     &none &none &none &none &none
+                &none &none &none &none &none                                                     &none &none &none &none &none
+                &none &none &none &none &none                                                     &none &none &none &none &none
+                                  &none &none                                                     &none &none
             >;
         };
     };

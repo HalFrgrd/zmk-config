@@ -206,6 +206,7 @@ struct mtch6102_data {
     bool cb_added;
     bool irq_configured;
     bool suspended;
+    bool fold_sleeping;
 };
 
 /* --- Open-Drain Clock-Stretch-Safe I2C Transport --- */
@@ -444,6 +445,7 @@ static void mtch6102_click_release_cb(struct k_work *work)
 }
 
 static struct k_spinlock g_trackpad_lock;
+static const struct device *g_trackpad_dev;
 static bool g_trackpad_present;
 static bool g_trackpad_suspended;
 static bool g_trackpad_touched;
@@ -452,6 +454,23 @@ static uint16_t g_trackpad_y;
 static uint16_t g_trackpad_max_x = 208U;
 static uint16_t g_trackpad_max_y = 528U;
 static int64_t g_trackpad_last_touch_ms = -100000LL;
+
+void walarc_trackpad_set_folded_sleep(bool sleep)
+{
+    const struct device *dev = g_trackpad_dev;
+    if (dev == NULL) {
+        return;
+    }
+    struct mtch6102_data *data = dev->data;
+    data->fold_sleeping = sleep;
+    if (sleep) {
+        k_work_cancel_delayable(&data->probe_work);
+        k_work_reschedule(&data->work, K_NO_WAIT);
+    } else if (!data->suspended) {
+        data->probe_count = 0;
+        k_work_reschedule(&data->probe_work, K_MSEC(20));
+    }
+}
 
 void walarc_trackpad_get_touch_state(bool *touched, uint16_t *x, uint16_t *y,
                                      uint16_t *max_x, uint16_t *max_y)
@@ -482,6 +501,29 @@ static void mtch6102_work_cb(struct k_work *work)
     struct mtch6102_data *data = CONTAINER_OF(dwork, struct mtch6102_data, work);
     const struct device *dev = data->dev;
     const struct mtch6102_config *cfg = dev->config;
+
+    if (data->fold_sleeping) {
+        if (data->irq_configured) {
+            gpio_pin_interrupt_configure_dt(&cfg->int_gpio, GPIO_INT_DISABLE);
+            data->irq_configured = false;
+        }
+        k_work_cancel_delayable(&data->probe_work);
+        k_work_cancel_delayable(&data->click_release_work);
+        if (data->holding_button) {
+            data->holding_button = false;
+            input_report_key(dev, INPUT_BTN_0, 0, true, K_NO_WAIT);
+        }
+        K_SPINLOCK(&g_trackpad_lock) {
+            g_trackpad_touched = false;
+        }
+        if (data->present && !data->suspended) {
+            (void)mtch6102_write_register(dev, mtch6102_core_MODE, MTCH6102_MODE_STANDBY);
+            data->present = false;
+        }
+        data->prev_touch = false;
+        data->has_frame = false;
+        return;
+    }
 
     if (!data->present || data->suspended) {
         return;
@@ -932,7 +974,7 @@ static void mtch6102_probe_cb(struct k_work *work)
     const struct device *dev = data->dev;
     const struct mtch6102_config *cfg = dev->config;
 
-    if (data->present || data->suspended) {
+    if (data->present || data->suspended || data->fold_sleeping) {
         return;
     }
 
@@ -1086,6 +1128,7 @@ static int mtch6102_init(const struct device *dev)
     struct mtch6102_data *data = dev->data;
 
     data->dev = dev;
+    g_trackpad_dev = dev;
     data->active_scl = &cfg->scl_gpio;
     k_work_init_delayable(&data->work, mtch6102_work_cb);
     k_work_init_delayable(&data->click_release_work, mtch6102_click_release_cb);
